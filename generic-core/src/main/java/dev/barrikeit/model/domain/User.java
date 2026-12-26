@@ -14,7 +14,6 @@ import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.util.LinkedHashSet;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
@@ -76,24 +75,6 @@ public class User extends GenericEntity<UUID> {
       joinColumns = @JoinColumn(name = EntityConstants.ID_USER),
       inverseJoinColumns = @JoinColumn(name = "id_role"))
   private Set<Role> roles = new LinkedHashSet<>();
-
-  @Override
-  public boolean equals(Object o) {
-    if (this == o) return true;
-    if (!(o instanceof User user)) return false;
-    if (!super.equals(o)) return false;
-
-    return Objects.equals(id, user.id)
-        && Objects.equals(username, user.username)
-        && Objects.equals(email, user.email);
-  }
-
-  @Override
-  public int hashCode() {
-    int result = super.hashCode();
-    result = 31 * result + (id != null ? id.hashCode() : 0);
-    return result;
-  }
 
   @Override
   public String toString() {

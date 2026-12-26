@@ -15,5 +15,6 @@ security:
     allowed:
       origins: http://localhost:9891,http://localhost:4200,http://localhost:63342
   jwt:
+    secret: ${JWT_SECRET:dev-only-secret-never-use-in-production-0123456789}
     expiration: 86400
-    expiration-refresh: 86400
+    expiration-refresh: 604800 # 7 days

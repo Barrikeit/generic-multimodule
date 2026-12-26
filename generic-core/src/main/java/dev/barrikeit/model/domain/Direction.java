@@ -10,7 +10,6 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
-import java.util.Objects;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -49,24 +48,6 @@ public class Direction extends GenericEntity<UUID> {
   @Size(max = 255)
   @Column(name = EntityConstants.EXTRA)
   private String extra;
-
-  @Override
-  public boolean equals(Object o) {
-    if (this == o) return true;
-    if (!(o instanceof Direction e)) return false;
-    if (!super.equals(o)) return false;
-
-    return Objects.equals(id, e.id)
-        && Objects.equals(street, e.street)
-        && Objects.equals(number, e.number);
-  }
-
-  @Override
-  public int hashCode() {
-    int result = super.hashCode();
-    result = 31 * result + (id != null ? id.hashCode() : 0);
-    return result;
-  }
 
   @Override
   public String toString() {

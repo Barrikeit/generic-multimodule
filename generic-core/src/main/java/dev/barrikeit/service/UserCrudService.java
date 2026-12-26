@@ -4,6 +4,7 @@ import dev.barrikeit.model.domain.Role;
 import dev.barrikeit.model.domain.User;
 import dev.barrikeit.model.repository.RoleRepository;
 import dev.barrikeit.model.repository.UserRepository;
+import dev.barrikeit.core.security.service.UserSessionService;
 import dev.barrikeit.core.service.base.GenericCrudService;
 import dev.barrikeit.service.dto.UserDto;
 import dev.barrikeit.service.mapper.UserMapper;
@@ -33,6 +34,7 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
   private final UserMapper mapper;
 
   private final RoleRepository roleRepository;
+  private final UserSessionService sessionService;
   private final PasswordEncoder passwordEncoder =
       PasswordEncoderFactories.createDelegatingPasswordEncoder();
 
@@ -43,11 +45,13 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
       UserRepository repository,
       UserMapper mapper,
       RoleRepository roleRepository,
+      UserSessionService sessionService,
       Optional<EmailService> emailService) {
     super(repository, mapper);
     this.repository = repository;
     this.mapper = mapper;
     this.roleRepository = roleRepository;
+    this.sessionService = sessionService;
     this.emailService = emailService;
   }
 
@@ -102,6 +106,9 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
     user.getSecurity().setBanReason(dto.getSecurity().getBanReason());
 
     repository.save(user);
+    if (!user.getSecurity().isEnabled() || user.getSecurity().isBanned()) {
+      sessionService.revokeAll(user.getId()); // also closes the user's sockets in generic-ws
+    }
     UserDto modifiedUserDto = mapper.toDto(user);
     emailService.ifPresent(
         es ->

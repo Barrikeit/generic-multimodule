@@ -14,8 +14,8 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
  * Application WebSocket security configuration.
  *
  * <p>Extends the core {@link WebSocketSecurityConfiguration} base — authentication is performed at
- * the STOMP channel level by {@code JwtChannelInterceptor} (wired in {@code WebSocketConfiguration}),
- * so this only secures the HTTP surface (handshake, health, version), security headers and CORS.
+ * the STOMP channel level by {@code JwtChannelInterceptor} (wired by core), so this only
+ * secures the HTTP surface (handshake, health, version), security headers and CORS.
  */
 @Configuration
 @EnableWebSecurity

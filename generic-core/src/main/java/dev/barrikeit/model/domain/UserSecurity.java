@@ -10,7 +10,6 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import java.time.OffsetDateTime;
-import java.util.Objects;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -65,20 +64,6 @@ public class UserSecurity extends GenericMappedEntity<UUID, User> {
 
   @Column(name = EntityConstants.BAN_REASON)
   private String banReason;
-
-  @Override
-  public boolean equals(Object o) {
-    if (this == o) return true;
-    if (!(o instanceof UserSecurity e)) return false;
-    if (!super.equals(o)) return false;
-
-    return Objects.equals(id, e.id);
-  }
-
-  @Override
-  public int hashCode() {
-    return id != null ? id.hashCode() : 0;
-  }
 
   @Override
   public String toString() {

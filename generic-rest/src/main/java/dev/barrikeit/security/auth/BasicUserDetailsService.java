@@ -199,6 +199,11 @@ public class BasicUserDetailsService extends dev.barrikeit.core.security.service
     repository.save(user);
   }
 
+  /**
+   * The automatic lockout. It keeps the open sessions on purpose: otherwise, anyone who guesses
+   * passwords could log the real user out. A ban by an administrator must also call {@code
+   * UserSessionService.revokeAll}, as {@code UserCrudService.toggleEnableUser} does.
+   */
   public User banUser(final User user) {
     user.getSecurity().setBanned(Boolean.TRUE);
     user.getSecurity().setBanDate(TimeUtil.offsetDateTimeNow());

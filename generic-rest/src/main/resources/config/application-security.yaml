@@ -11,10 +11,10 @@ security:
       pattern: /**
   jwt:
     issuer: keit
-    # Override with JWT_SECRET env var in production; fallback is dev-only and must not reach prod
-    secret: ${JWT_SECRET:keit_secret}
+    # Required, at least 32 characters, and the same in generic-rest and generic-ws. Only dev has a default
+    secret: ${JWT_SECRET}
     expiration: 600 # 10 mins
-    expiration-refresh: 900 # 15 mins
+    expiration-refresh: 604800 # 7 days
   rate-limit:
     enabled: true
     capacity: 5
