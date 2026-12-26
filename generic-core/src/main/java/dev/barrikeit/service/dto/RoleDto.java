@@ -1,8 +1,8 @@
 package dev.barrikeit.service.dto;
 
-import dev.barrikeit.data.dto.BaseDto;
-import dev.barrikeit.validation.Alphanumeric;
-import dev.barrikeit.validation.Sanitize;
+import dev.barrikeit.core.data.dto.BaseDto;
+import dev.barrikeit.core.validation.Alphanumeric;
+import dev.barrikeit.core.validation.Sanitize;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.*;

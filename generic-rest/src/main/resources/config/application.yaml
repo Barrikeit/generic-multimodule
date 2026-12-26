@@ -59,7 +59,7 @@ info:
 
 springdoc:
   api-docs.path: /public/api-docs
-  packagesToScan: dev.barrikeit.rest,dev.barrikeit.security.rest
+  packagesToScan: dev.barrikeit.rest,dev.barrikeit.core.security.rest
   show-actuator: false
   swagger-ui:
     display-request-duration: true

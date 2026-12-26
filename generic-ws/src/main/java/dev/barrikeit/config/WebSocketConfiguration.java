@@ -1,7 +1,7 @@
 package dev.barrikeit.config;
 
-import dev.barrikeit.security.interceptor.AppHeaderValidatorInterceptor;
-import dev.barrikeit.security.interceptor.JwtChannelInterceptor;
+import dev.barrikeit.core.security.interceptor.AppHeaderValidatorInterceptor;
+import dev.barrikeit.core.security.interceptor.JwtChannelInterceptor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Bean;

@@ -1,8 +1,8 @@
 package dev.barrikeit.rest;
 
 import dev.barrikeit.model.domain.Role;
-import dev.barrikeit.rest.base.GenericCodeController;
-import dev.barrikeit.rest.Response;
+import dev.barrikeit.core.rest.base.GenericCodeController;
+import dev.barrikeit.core.rest.Response;
 import dev.barrikeit.service.RoleService;
 import dev.barrikeit.service.dto.RoleDto;
 import java.util.List;

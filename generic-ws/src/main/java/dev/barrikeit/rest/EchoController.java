@@ -22,14 +22,14 @@ public class EchoController {
   @MessageMapping("/hello")
   @SendTo("/topic/hello")
   public EchoMessage hello(@Payload HelloMessage payload, Principal principal) {
-    log.debug("Hello from [{}]: {}", principal.getName(), payload.name());
+    log.debug("Hello from [{}]", principal.getName());
     return new EchoMessage(principal.getName(), "Hello " + payload.name());
   }
 
   @MessageMapping("/echo")
   @SendTo("/topic/echo")
   public EchoMessage echo(@Payload String text, Principal principal) {
-    log.debug("Echo from user [{}]: {}", principal.getName(), text);
+    log.debug("Echo from user [{}]", principal.getName());
     return new EchoMessage(principal.getName(), text);
   }
 

@@ -31,9 +31,14 @@ public class EmailService {
       message.setSubject(subject);
       message.setText(body);
       mailSender.send(message);
-      log.info("Email [{}] sent to {}", emailType, user.getEmail());
+      log.info("Email [{}] sent to user {}", emailType, user.getId());
     } catch (Exception e) {
-      log.error("Failed to send email [{}] to {}: {}", emailType, user.getEmail(), e.getMessage());
+      // the message of a mail exception quotes the address
+      log.error(
+          "Failed to send email [{}] to user {}: {}",
+          emailType,
+          user.getId(),
+          e.getClass().getSimpleName());
     }
   }
 

@@ -1,5 +1,6 @@
 package dev.barrikeit.rest;
 
+import dev.barrikeit.core.rest.Response;
 import dev.barrikeit.config.ApplicationProperties;
 import dev.barrikeit.service.dto.VersionDto;
 import lombok.RequiredArgsConstructor;

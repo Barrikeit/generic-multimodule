@@ -20,6 +20,9 @@ security:
     capacity: 5
     refill-tokens: 5
     refill-period-minutes: 1
+    # Direcciones o rangos CIDR de los proxies inversos, separados por comas. Solo se acepta su
+    # X-Forwarded-For; si hay un proxy y no se indica, todos sus usuarios comparten el límite
+    trusted-proxies: ${TRUSTED_PROXIES:}
   app-validator-filter:
     app-header-name-validation-Filter: true # habilita la validación de cabeceras
     app-header-name: 'app-called-service' # nombre de la cabecera que tiene el identificador

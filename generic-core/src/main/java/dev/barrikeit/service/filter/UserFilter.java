@@ -4,7 +4,7 @@ import jakarta.persistence.OrderColumn;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import dev.barrikeit.service.filter.base.BaseFilter;
+import dev.barrikeit.core.service.filter.base.BaseFilter;
 
 @Getter
 @Setter

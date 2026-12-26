@@ -1,7 +1,7 @@
 package dev.barrikeit.model.repository;
 
 import dev.barrikeit.model.domain.Role;
-import dev.barrikeit.springframework.data.repository.GenericCodeRepository;
+import dev.barrikeit.core.springframework.data.repository.GenericCodeRepository;
 import org.springframework.stereotype.Repository;
 
 @Repository

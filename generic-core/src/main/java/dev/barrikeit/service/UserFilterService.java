@@ -2,7 +2,7 @@ package dev.barrikeit.service;
 
 import dev.barrikeit.model.domain.User;
 import dev.barrikeit.model.repository.UserRepository;
-import dev.barrikeit.service.base.FilterBaseService;
+import dev.barrikeit.core.service.base.FilterBaseService;
 import dev.barrikeit.service.dto.UserDto;
 import dev.barrikeit.service.filter.UserFilter;
 import dev.barrikeit.service.filter.UserFilterBuilder;

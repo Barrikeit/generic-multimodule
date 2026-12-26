@@ -1,5 +1,8 @@
 package dev.barrikeit.security.config;
 
+import dev.barrikeit.core.security.config.SecurityExceptionHandler;
+import dev.barrikeit.core.security.config.SecurityProperties;
+import dev.barrikeit.core.security.config.WebSocketSecurityConfiguration;
 import dev.barrikeit.config.ApplicationProperties;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Configuration;

@@ -1,7 +1,7 @@
 package dev.barrikeit.rest;
 
 import dev.barrikeit.model.domain.User;
-import dev.barrikeit.rest.base.FilterBaseController;
+import dev.barrikeit.core.rest.base.FilterBaseController;
 import dev.barrikeit.service.UserFilterService;
 import dev.barrikeit.service.dto.UserDto;
 import dev.barrikeit.service.filter.UserFilter;

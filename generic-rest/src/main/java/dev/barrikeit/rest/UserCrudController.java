@@ -1,8 +1,8 @@
 package dev.barrikeit.rest;
 
 import dev.barrikeit.model.domain.User;
-import dev.barrikeit.rest.base.GenericController;
-import dev.barrikeit.rest.Response;
+import dev.barrikeit.core.rest.base.GenericController;
+import dev.barrikeit.core.rest.Response;
 import dev.barrikeit.service.UserCrudService;
 import dev.barrikeit.service.dto.UserDto;
 import java.util.List;

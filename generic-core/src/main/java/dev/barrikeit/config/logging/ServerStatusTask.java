@@ -1,6 +1,6 @@
 package dev.barrikeit.config.logging;
 
-import dev.barrikeit.util.TimeUtil;
+import dev.barrikeit.core.util.TimeUtil;
 import java.io.File;
 import java.sql.Connection;
 import java.sql.SQLException;

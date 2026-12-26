@@ -1,7 +1,7 @@
 package dev.barrikeit;
 
 import dev.barrikeit.config.ApplicationProperties;
-import dev.barrikeit.logger.LoggerConfig;
+import dev.barrikeit.core.logger.LoggerConfig;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;

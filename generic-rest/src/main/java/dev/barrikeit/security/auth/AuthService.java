@@ -1,10 +1,10 @@
 package dev.barrikeit.security.auth;
 
-import dev.barrikeit.security.config.SecurityProperties;
-import dev.barrikeit.security.rest.dto.JwtDto;
-import dev.barrikeit.security.rest.dto.RegisterDto;
-import dev.barrikeit.security.service.UserSessionService;
-import dev.barrikeit.security.util.JwtUtil;
+import dev.barrikeit.core.security.config.SecurityProperties;
+import dev.barrikeit.core.security.rest.dto.JwtDto;
+import dev.barrikeit.core.security.rest.dto.RegisterDto;
+import dev.barrikeit.core.security.service.UserSessionService;
+import dev.barrikeit.core.security.util.JwtUtil;
 import dev.barrikeit.service.dto.RoleDto;
 import dev.barrikeit.service.dto.UserDto;
 import java.util.Set;
@@ -15,7 +15,7 @@ import org.springframework.stereotype.Service;
 /**
  * Application authentication service.
  *
- * <p>Extends the core {@link dev.barrikeit.security.service.AuthService} — {@code login}, {@code
+ * <p>Extends the core {@link dev.barrikeit.core.security.service.AuthService} — {@code login}, {@code
  * logout} and {@code refresh} are inherited unchanged (brute-force lockout lives in {@link
  * BasicUserDetailsService#authenticate}). Only the application-specific behaviour is added:
  * registration with email + verification token, email verification, and session check.
@@ -24,7 +24,7 @@ import org.springframework.stereotype.Service;
  * @ConditionalOnMissingBean(name="authService")}.
  */
 @Service
-public class AuthService extends dev.barrikeit.security.service.AuthService {
+public class AuthService extends dev.barrikeit.core.security.service.AuthService {
 
   private final BasicUserDetailsService userDetailsService;
   private final UserSessionService sessionService;
@@ -59,8 +59,11 @@ public class AuthService extends dev.barrikeit.security.service.AuthService {
     userDetailsService.verify(verificationToken);
   }
 
-  /** Validates that an access token's session is still active (not revoked). */
+  /** Validates that a token is an access token and its session is still active (not revoked). */
   public JwtDto checkSession(String accessToken) {
+    if (jwtUtil.isRefreshableToken(accessToken)) {
+      throw new SessionAuthenticationException("Sesión no válida");
+    }
     UUID userId = jwtUtil.extractUserId(accessToken);
     String jti = jwtUtil.extractJti(accessToken);
     if (!sessionService.validateToken(userId, jti)) {

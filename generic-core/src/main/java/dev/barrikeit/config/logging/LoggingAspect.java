@@ -1,6 +1,5 @@
 package dev.barrikeit.config.logging;
 
-import java.util.Arrays;
 import lombok.RequiredArgsConstructor;
 import org.aspectj.lang.JoinPoint;
 import org.aspectj.lang.ProceedingJoinPoint;
@@ -14,8 +13,9 @@ import org.springframework.core.env.Environment;
 /**
  * Aspect for tracing method entry and exit on Spring components.
  *
- * <p>Logs method entry (with arguments) and exit (with result) at DEBUG level. Does <b>not</b> log
- * exceptions — that responsibility belongs to:
+ * <p>Logs method entry and exit at DEBUG level, without arguments or results: they carry what the
+ * user typed, passwords and emails included. Does <b>not</b> log exceptions — that responsibility
+ * belongs to:
  *
  * <ul>
  *   <li>{@code ExceptionController} for request-thread exceptions
@@ -49,15 +49,12 @@ public class LoggingAspect {
   public Object logAround(ProceedingJoinPoint joinPoint) throws Throwable {
     Logger log = logger(joinPoint);
     if (log.isDebugEnabled()) {
-      log.debug(
-          "Enter: {}() with argument[s] = {}",
-          joinPoint.getSignature().getName(),
-          Arrays.toString(joinPoint.getArgs()));
+      log.debug("Enter: {}()", joinPoint.getSignature().getName());
     }
     try {
       Object result = joinPoint.proceed();
       if (log.isDebugEnabled()) {
-        log.debug("Exit: {}() with result = {}", joinPoint.getSignature().getName(), result);
+        log.debug("Exit: {}()", joinPoint.getSignature().getName());
       }
       return result;
     } catch (Throwable e) {

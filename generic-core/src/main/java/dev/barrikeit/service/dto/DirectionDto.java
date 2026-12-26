@@ -1,6 +1,6 @@
 package dev.barrikeit.service.dto;
 
-import dev.barrikeit.data.dto.BaseDto;
+import dev.barrikeit.core.data.dto.BaseDto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.*;

@@ -1,8 +1,8 @@
 package dev.barrikeit.model.repository;
 
 import dev.barrikeit.model.domain.User;
-import dev.barrikeit.springframework.data.repository.FilterBaseRepository;
-import dev.barrikeit.springframework.data.repository.GenericRepository;
+import dev.barrikeit.core.springframework.data.repository.FilterBaseRepository;
+import dev.barrikeit.core.springframework.data.repository.GenericRepository;
 import java.util.Optional;
 import java.util.UUID;
 

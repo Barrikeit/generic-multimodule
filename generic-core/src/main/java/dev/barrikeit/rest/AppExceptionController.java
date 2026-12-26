@@ -1,6 +1,6 @@
 package dev.barrikeit.rest;
 
-import dev.barrikeit.web.filter.CorrelationIdFilter;
+import dev.barrikeit.core.web.filter.CorrelationIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.net.URI;
@@ -16,10 +16,11 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /**
  * Application-specific exception handling that takes precedence over the core {@link
- * dev.barrikeit.rest.ExceptionController}.
+ * dev.barrikeit.core.rest.ExceptionController}.
  *
  * <p>This advice only covers what core does not (or handles differently); every other exception
- * falls through to the core handler. Add app-specific handlers here as needed.
+ * falls through to the core handler. It must not extend that handler: it would inherit its catch-all
+ * and, having precedence, turn expired logins (401) and forbidden requests (403) into 500. Add app-specific handlers here as needed.
  *
  * <ul>
  *   <li>{@code ErrorResponseException} — the app's {@link
@@ -32,11 +33,11 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @Slf4j
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice
-public class AppExceptionController extends ExceptionController {
+public class AppExceptionController {
 
   @ExceptionHandler(ErrorResponseException.class)
   public ProblemDetail handleErrorResponse(ErrorResponseException ex, HttpServletRequest req) {
-    log.debug("ErrorResponseException: {}", ex.getMessage());
+    log.debug("ErrorResponseException: {}", ex.getStatusCode());
     ProblemDetail problem = ex.getBody();
     problem.setInstance(URI.create(req.getRequestURI()));
     problem.setProperty("correlationId", MDC.get(CorrelationIdFilter.MDC_KEY));
@@ -46,7 +47,9 @@ public class AppExceptionController extends ExceptionController {
   @ExceptionHandler(ConstraintViolationException.class)
   public ProblemDetail handleConstraintViolation(
       ConstraintViolationException ex, HttpServletRequest req) {
-    log.debug("ConstraintViolationException: {}", ex.getMessage());
+    log.debug(
+        "ConstraintViolationException in: {}",
+        ex.getConstraintViolations().stream().map(v -> v.getPropertyPath().toString()).toList());
     ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
     problem.setType(URI.create("urn:error:validation"));
     problem.setTitle("Validation failed");

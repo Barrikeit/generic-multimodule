@@ -1,11 +1,13 @@
 package dev.barrikeit.security.config;
 
+import dev.barrikeit.core.security.config.SecurityExceptionHandler;
+import dev.barrikeit.core.security.config.SecurityProperties;
 import dev.barrikeit.config.ApplicationProperties;
-import dev.barrikeit.security.filter.AppHeaderValidatorFilter;
-import dev.barrikeit.security.filter.JwtFilter;
-import dev.barrikeit.security.filter.RateLimitingFilter;
-import dev.barrikeit.security.service.UserSessionService;
-import dev.barrikeit.security.util.JwtUtil;
+import dev.barrikeit.core.security.filter.AppHeaderValidatorFilter;
+import dev.barrikeit.core.security.filter.JwtFilter;
+import dev.barrikeit.core.security.filter.RateLimitingFilter;
+import dev.barrikeit.core.security.service.UserSessionService;
+import dev.barrikeit.core.security.util.JwtUtil;
 import java.util.Arrays;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -15,7 +17,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -91,8 +92,7 @@ public class SecurityConfiguration {
                     .requestMatchers(apiPath + "/users/**", apiPath + "/roles/**")
                     .authenticated()
                     .anyRequest()
-                    .authenticated())
-        .httpBasic(Customizer.withDefaults());
+                    .authenticated());
 
     http.addFilterBefore(rateLimitingFilter(), UsernamePasswordAuthenticationFilter.class);
     http.addFilterBefore(appHeaderValidatorFilter(), UsernamePasswordAuthenticationFilter.class);
@@ -130,7 +130,8 @@ public class SecurityConfiguration {
         rl.getCapacity(),
         rl.getRefillTokens(),
         rl.getRefillPeriodMinutes(),
-        List.of("/auth/login", "/auth/register", "/auth/refresh"));
+        List.of("/auth/login", "/auth/register", "/auth/refresh"),
+        rl.getTrustedProxies());
   }
 
   @Bean

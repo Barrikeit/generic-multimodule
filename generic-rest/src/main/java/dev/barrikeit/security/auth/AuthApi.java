@@ -1,10 +1,10 @@
 package dev.barrikeit.security.auth;
 
-import dev.barrikeit.rest.Response;
-import dev.barrikeit.security.rest.dto.JwtDto;
-import dev.barrikeit.security.rest.dto.LoginDto;
-import dev.barrikeit.security.rest.dto.RegisterDto;
-import dev.barrikeit.security.util.JwtConstants;
+import dev.barrikeit.core.rest.Response;
+import dev.barrikeit.core.security.rest.dto.JwtDto;
+import dev.barrikeit.core.security.rest.dto.LoginDto;
+import dev.barrikeit.core.security.rest.dto.RegisterDto;
+import dev.barrikeit.core.security.util.JwtConstants;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import io.swagger.v3.oas.annotations.Operation;

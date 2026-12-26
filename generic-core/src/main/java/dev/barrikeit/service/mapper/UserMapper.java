@@ -2,7 +2,7 @@ package dev.barrikeit.service.mapper;
 
 import dev.barrikeit.model.domain.User;
 import dev.barrikeit.service.dto.UserDto;
-import dev.barrikeit.data.mapper.BaseMapper;
+import dev.barrikeit.core.data.mapper.BaseMapper;
 import org.mapstruct.*;
 
 @Mapper(
