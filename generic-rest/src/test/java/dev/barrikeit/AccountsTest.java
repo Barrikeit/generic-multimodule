@@ -1,0 +1,326 @@
+package dev.barrikeit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.barrikeit.model.domain.Role;
+import dev.barrikeit.model.domain.User;
+import dev.barrikeit.model.domain.UserSecurity;
+import dev.barrikeit.model.repository.RoleRepository;
+import dev.barrikeit.model.repository.UserRepository;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** Registering, verifying and blocking users, over HTTP. */
+@SpringBootTest(
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = {
+      "spring.datasource.url=jdbc:h2:mem:accounts;INIT=CREATE SCHEMA IF NOT EXISTS generic",
+      "spring.datasource.driverClassName=org.h2.Driver",
+      "spring.jpa.database=H2",
+      "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
+      "spring.jpa.hibernate.ddl-auto=create-drop",
+      "spring.flyway.enabled=false",
+      "logging.file.path=target/logs",
+      "server.servlet.context-path=/",
+      "security.rate-limit.enabled=false",
+      "mail.host=localhost", // nothing listens there: no email leaves the tests
+      "mail.port=1"
+    })
+class AccountsTest {
+
+  private static final HttpClient CLIENT = HttpClient.newHttpClient();
+  private static final ObjectMapper JSON = new ObjectMapper();
+  private static final String PASSWORD = "Passw0rd#";
+
+  @LocalServerPort int port;
+  @Autowired UserRepository users;
+  @Autowired RoleRepository roles;
+  @Autowired JdbcTemplate jdbc;
+  @Autowired TransactionTemplate transaction;
+
+  private String admin;
+
+  @BeforeEach
+  void anAdministrator() throws Exception {
+    Role adm = role("ADM");
+    role("USR");
+    User user = new User();
+    user.setUsername("root");
+    user.setEmail("root@example.com");
+    user.setPassword("{noop}" + PASSWORD);
+    user.getRoles().add(adm);
+    UserSecurity security = new UserSecurity();
+    security.setEnabled(true);
+    security.setOwner(user);
+    user.setSecurity(security);
+    users.save(user);
+    admin = login("root");
+  }
+
+  @AfterEach
+  void clean() {
+    transaction.executeWithoutResult(status -> jdbc.update("delete from generic.user_sessions"));
+    users.deleteAll();
+    roles.deleteAll();
+  }
+
+  @Test
+  void aRegisteredUserLogsInOnceVerified() throws Exception {
+    String token = register("ana");
+    assertThat(tryLogin("ana").statusCode()).isEqualTo(401);
+    assertThat(verify(token).statusCode()).isEqualTo(200);
+    String ana = login("ana");
+    assertThat(verify(token).statusCode()).isEqualTo(404);
+
+    // Another user's data never include the token
+    register("bob");
+    String bob = send("GET", "/users/bob", ana, null).body();
+    assertThat(bob).contains("USR", "security").doesNotContain("verificationToken");
+    assertThat(send("GET", "/users?page=0", ana, null).body())
+        .contains("bob")
+        .doesNotContain("verificationToken");
+  }
+
+  /** What a client adds to the body does not reach the account. */
+  @Test
+  void aRegistrationCannotChooseItsRoleOrSkipTheVerification() throws Exception {
+    String body =
+        """
+        {"username":"mal","email":"mal@example.com","password":"%s","id":"%s","enabled":true,
+         "roles":[{"code":"ADM"}],"security":{"enabled":true,"verificationToken":"mine"}}"""
+            .formatted(PASSWORD, id("root"));
+    assertThat(sendTo(api("/auth/register"), "POST", null, body, "en").statusCode()).isEqualTo(200);
+    assertThat(tryLogin("mal").statusCode()).isEqualTo(401);
+    assertThat(verify("mine").statusCode()).isEqualTo(404);
+    JsonNode user = JSON.readTree(send("GET", "/users/mal", admin, null).body()).at("/content");
+    assertThat(user.at("/roles").findValuesAsText("code")).containsExactly("USR");
+    assertThat(user.at("/id").asText()).isNotEqualTo(id("root"));
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "ANA|other@example.com|Passw0rd#|en|The username is already in use",
+        "ANA|other@example.com|Passw0rd#|es|El nombre de usuario ya está en uso",
+        "other|ANA@example.com|Passw0rd#|en|The email is already in use",
+        "other|ANA@example.com|Passw0rd#|es|El correo electrónico ya está en uso",
+        "other|other@example.com|weak|en|at least 8 characters",
+        "other|other@example.com|weak|es|al menos 8 caracteres",
+        "a_b|other@example.com|Passw0rd#|en|only letters and digits",
+        "a_b|other@example.com|Passw0rd#|es|solo puede contener letras y números"
+      })
+  void whyARegistrationIsRefused(
+      String username, String email, String password, String language, String text)
+      throws Exception {
+    register("ana");
+    var response = tryRegister(username, email, password, language);
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(response.body()).contains(text);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"en, size must be", "es, el tamaño debe"})
+  void aTooLongUsernameIsTheClientsFault(String language, String text) throws Exception {
+    var response = tryRegister("a".repeat(51), "a@example.com", PASSWORD, language);
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(response.body()).contains(text);
+  }
+
+  /** The limit of BCrypt, in bytes: ñ takes two. */
+  @Test
+  void aPasswordHasAtMost72Bytes() throws Exception {
+    String longest = PASSWORD + "a" + "ñ".repeat(31);
+    for (String language : new String[] {"en", "es"}) {
+      var response = tryRegister("ana", "ana@example.com", longest + "a", language);
+      assertThat(response.statusCode()).isEqualTo(400);
+      assertThat(response.body()).contains(language.equals("en") ? "The password is too long" : "La contraseña es demasiado larga");
+    }
+    var response = tryRegister("ana", "ana@example.com", longest, "en");
+    assertThat(response.statusCode()).isEqualTo(200);
+    verify(JSON.readTree(response.body()).at("/content").asText());
+    assertThat(tryLogin("ana", longest).statusCode()).isEqualTo(200);
+    // BCrypt alone would accept it. It counts as a wrong password, for the lockout too
+    assertThat(tryLogin("ana", longest + "a").statusCode()).isEqualTo(401);
+    assertThat(security("ana").at("/loginAttempts").asInt()).isEqualTo(1);
+  }
+
+  @Test
+  void anAdministratorBlocksAndUnblocks() throws Exception {
+    verify(register("ana"));
+    for (String[] pair : new String[][] {{"disable", "enable"}, {"ban", "unban"}}) {
+      String ana = login("ana");
+      var blocked = act(pair[0], id("ana"), admin, null);
+      assertThat(blocked.statusCode()).isEqualTo(200);
+      assertThat(JSON.readTree(blocked.body()).at("/content/username").asText()).isEqualTo("ana");
+      assertThat(send("GET", "/users/ana", ana, null).statusCode()).isEqualTo(401);
+      assertThat(tryLogin("ana").statusCode()).isEqualTo(401);
+      assertThat(act(pair[1], id("ana"), admin, null).statusCode()).isEqualTo(200);
+    }
+    login("ana");
+  }
+
+  @Test
+  void theReasonOfABan() throws Exception {
+    verify(register("ana"));
+    assertThat(act("ban", id("ana"), admin, reason(256)).statusCode()).isEqualTo(400);
+    assertThat(security("ana").at("/banned").asBoolean()).isFalse();
+    assertThat(act("ban", id("ana"), admin, reason(255)).statusCode()).isEqualTo(200);
+    assertThat(security("ana").at("/banReason").asText()).hasSize(255);
+    act("unban", id("ana"), admin, null);
+    assertThat(security("ana").at("/banReason").isNull()).isTrue();
+    assertThat(security("ana").at("/banDate").isNull()).isTrue();
+  }
+
+  @Test
+  void unbanningEndsTheLockout() throws Exception {
+    verify(register("ana"));
+    for (int i = 0; i < 11; i++) tryLogin("ana", "wrong");
+    assertThat(tryLogin("ana").statusCode()).isEqualTo(401);
+    act("unban", id("ana"), admin, null);
+    assertThat(tryLogin("ana", "wrong").statusCode()).isEqualTo(401); // not locked again
+    login("ana");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"disable", "ban", "enable"})
+  void anOldVerificationTokenIsNoWayBack(String action) throws Exception {
+    String token = register("ana");
+    act(action, id("ana"), admin, null);
+    act("disable", id("ana"), admin, null);
+    act("unban", id("ana"), admin, null);
+    assertThat(verify(token).statusCode()).isEqualTo(404);
+    assertThat(tryLogin("ana").statusCode()).isEqualTo(401);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"disable", "ban"})
+  void administratorsCannotBlockThemselves(String action) throws Exception {
+    var response = act(action, id("root"), admin, null);
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(response.body()).contains("your own account");
+    assertThat(security("root").at("/enabled").asBoolean()).isTrue();
+    assertThat(security("root").at("/banned").asBoolean()).isFalse();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"disable", "enable", "ban", "unban"})
+  void onlyAdministratorsCan(String action) throws Exception {
+    verify(register("ana"));
+    String ana = login("ana");
+    String target = id("root");
+    assertThat(act(action, target, null, null).statusCode()).isEqualTo(401);
+    assertThat(act(action, target, ana, null).statusCode()).isEqualTo(403);
+    assertThat(act("ban", target, ana, reason(256)).statusCode()).isEqualTo(403);
+    assertThat(act(action + "/", target, ana, null).statusCode()).isEqualTo(403);
+    // The handlerMapping bean also maps the controllers without the API path
+    for (String users : new String[] {"/users", "/%75sers", "/api/v1/%75sers"}) {
+      String path = "http://localhost:" + port + users + "/id/" + target + "/" + action;
+      assertThat(sendTo(path, "PUT", ana, null, "en").statusCode()).as(path).isEqualTo(403);
+    }
+    login("root");
+    var unknown = act(action, UUID.randomUUID().toString(), admin, null);
+    assertThat(unknown.statusCode()).isEqualTo(404);
+    assertThat(unknown.body()).contains("Entity not found");
+  }
+
+  private Role role(String code) {
+    Role role = new Role();
+    role.setCode(code);
+    role.setName(code);
+    return roles.save(role);
+  }
+
+  private String id(String username) {
+    return users.findByUsernameEqualsIgnoreCase(username).orElseThrow().getId().toString();
+  }
+
+  private JsonNode security(String username) throws Exception {
+    return JSON.readTree(send("GET", "/users/" + username, admin, null).body())
+        .at("/content/security");
+  }
+
+  private static String reason(int length) {
+    return "{\"reason\":\"" + "x".repeat(length) + "\"}";
+  }
+
+  private HttpResponse<String> act(String action, String id, String token, String body)
+      throws Exception {
+    return send("PUT", "/users/id/" + id + "/" + action, token, body);
+  }
+
+  private String register(String username) throws Exception {
+    var response = tryRegister(username, username + "@example.com", PASSWORD, "en");
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+    return JSON.readTree(response.body()).at("/content").asText();
+  }
+
+  private HttpResponse<String> tryRegister(
+      String username, String email, String password, String language) throws Exception {
+    String body =
+        JSON.createObjectNode()
+            .put("username", username)
+            .put("email", email)
+            .put("password", password)
+            .toString();
+    return sendTo(api("/auth/register"), "POST", null, body, language);
+  }
+
+  private HttpResponse<String> verify(String token) throws Exception {
+    return send("PUT", "/auth/verify?t=" + token, null, null);
+  }
+
+  private String login(String username) throws Exception {
+    var response = tryLogin(username);
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+    return JSON.readTree(response.body()).at("/content/token").asText();
+  }
+
+  private HttpResponse<String> tryLogin(String username) throws Exception {
+    return tryLogin(username, PASSWORD);
+  }
+
+  private HttpResponse<String> tryLogin(String username, String password) throws Exception {
+    String body =
+        JSON.createObjectNode().put("username", username).put("password", password).toString();
+    return send("POST", "/auth/login", null, body);
+  }
+
+  private HttpResponse<String> send(String method, String path, String token, String body)
+      throws Exception {
+    return sendTo(api(path), method, token, body, "en");
+  }
+
+  private String api(String path) {
+    return "http://localhost:" + port + "/api/v1" + path;
+  }
+
+  private static HttpResponse<String> sendTo(
+      String uri, String method, String token, String body, String language) throws Exception {
+    HttpRequest.Builder request =
+        HttpRequest.newBuilder(URI.create(uri))
+            .header("app-called-service", "generic-rest")
+            .header("Content-Type", "application/json")
+            .header("Accept-Language", language)
+            .method(method, HttpRequest.BodyPublishers.ofString(body == null ? "" : body));
+    if (token != null) request.header("Authorization", "Bearer " + token);
+    return CLIENT.send(request.build(), HttpResponse.BodyHandlers.ofString());
+  }
+}

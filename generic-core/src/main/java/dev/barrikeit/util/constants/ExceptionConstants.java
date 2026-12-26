@@ -8,14 +8,14 @@ public class ExceptionConstants {
   // Titulos para los constructores de las excepciones
   public static final String BAD_REQUEST = "The received request has an incorrect format";
 
-  // TODO: utilizar el LocaleConfiguration y el MessageSource para obtener el error
+  // Los que empiezan por "exception." son claves de i18n/errors_*.properties, en generic-rest
   public static final String INTERNAL_SERVER_ERROR = "Internal Server Error";
   public static final String NOT_FOUND = "Not found Exception";
   public static final String NO_SUCH_MERTHOD = "No method found Exception";
   // Mensages para las nuevas instancias de las Excepciones que extiendan de GenericException()
   public static final String ERROR_INTERNAL_SERVER =
       "An internal error has occurred. Please contact the administrator.";
-  public static final String ERROR_NOT_FOUND = "Entity not found, {0}";
+  public static final String ERROR_NOT_FOUND = "exception.not-found";
   public static final String ERROR_NO_SUCH_MERTHOD = "Method {0} doesn't exist for class {1}";
   public static final String ERROR_PARAMS_VALIDATION = "Invalid parameters";
   public static final String ERROR_FIELD_GET_VALUE =
@@ -43,8 +43,9 @@ public class ExceptionConstants {
   public static final String ERROR_REQUEST_MUST_NOT_BE_NULL = "";
   public static final String ERROR_USER_BANNED = "";
   public static final String ERROR_USER_NOT_ENABLED = "";
-  public static final String ERROR_USER_NAME_ALREADY_EXISTS = "";
-  public static final String ERROR_USER_EMAIL_ALREADY_EXISTS = "";
-  public static final String ERROR_USER_DEACTIVATE_HIMSELF = "";
-  public static final String ERROR_USER_ALREADY_ENABLED = "";
+  public static final String ERROR_USER_NAME_ALREADY_EXISTS = "exception.user.username-exists";
+  public static final String ERROR_USER_EMAIL_ALREADY_EXISTS = "exception.user.email-exists";
+  public static final String ERROR_USER_DEACTIVATE_HIMSELF = "exception.user.own-account";
+  public static final String ERROR_USER_ALREADY_ENABLED = "exception.user.already-enabled";
+  public static final String ERROR_USER_PASSWORD_TOO_LONG = "exception.user.password-too-long";
 }

@@ -22,6 +22,10 @@ public class MailConfiguration {
     sender.setPassword(props.getPass());
 
     Properties javaProps = sender.getJavaMailProperties();
+    // Without these, JavaMail waits forever for a server that does not answer
+    javaProps.put("mail.smtp.connectiontimeout", "10000");
+    javaProps.put("mail.smtp.timeout", "10000");
+    javaProps.put("mail.smtp.writetimeout", "10000");
     ApplicationProperties.MailProperties.Properties mp = props.getProperties();
     if (mp != null) {
       javaProps.put("mail.transport.protocol", nvl(mp.getProtocol(), "smtp"));

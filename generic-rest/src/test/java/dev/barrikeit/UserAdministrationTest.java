@@ -3,6 +3,7 @@ package dev.barrikeit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.barrikeit.core.exception.BadRequestException;
+import dev.barrikeit.core.exception.NotFoundException;
 import dev.barrikeit.core.exception.UnauthorizedException;
 import dev.barrikeit.core.security.service.UserSessionService;
 import dev.barrikeit.core.security.util.TokenType;
@@ -12,6 +13,7 @@ import dev.barrikeit.model.repository.UserRepository;
 import dev.barrikeit.security.auth.BasicUserDetailsService;
 import dev.barrikeit.service.UserCrudService;
 import dev.barrikeit.service.UserFilterService;
+import dev.barrikeit.service.dto.RoleDto;
 import dev.barrikeit.service.dto.UserDto;
 import dev.barrikeit.service.dto.UserSecurityDto;
 import java.time.OffsetDateTime;
@@ -73,26 +75,89 @@ class UserAdministrationTest {
     users.deleteAll();
   }
 
-  // The DTO has the state before the change: toggling inverts `enabled` and copies `banned`
-
   @ParameterizedTest
   @CsvSource({
-    "true, false, 0", // disabled
-    "false, true, 0", // enabled but banned
-    "false, false, 1" // enabled
+    "disable, false, false, 0",
+    "ban, true, true, 0",
+    "enable, true, false, 1",
+    "unban, true, false, 1"
   })
-  void disablingOrBanningEndsTheSessions(boolean wasEnabled, boolean banned, int left) {
+  void onlyDisablingOrBanningEndsTheSessions(
+      String action, boolean enabled, boolean banned, int left) {
     openSession(ana);
     openSession(bob);
-    UserSecurityDto security =
-        UserSecurityDto.builder().enabled(wasEnabled).banned(banned).banReason("test").build();
-    crud.toggleEnableUser(UserDto.builder().username("ana").security(security).build());
+    for (int i = 0; i < 2; i++) { // repeating it is not an error
+      switch (action) {
+        case "disable" -> crud.disable(ana.getId());
+        case "ban" -> crud.ban(ana.getId(), "test");
+        case "enable" -> crud.enable(ana.getId());
+        default -> crud.unban(ana.getId());
+      }
+    }
 
-    UserSecurity saved = users.findById(ana.getId()).orElseThrow().getSecurity();
-    assertThat(saved.isEnabled()).isEqualTo(!wasEnabled);
+    UserSecurity saved = security(ana);
+    assertThat(saved.isEnabled()).isEqualTo(enabled);
     assertThat(saved.isBanned()).isEqualTo(banned);
+    assertThat(saved.getBanReason()).isEqualTo(banned ? "test" : null);
+    assertThat(saved.getBanDate() != null).isEqualTo(banned);
     assertThat(sessions.findUserSessions(ana.getId())).hasSize(left);
     assertThat(sessions.findUserSessions(bob.getId())).hasSize(1);
+  }
+
+  @Test
+  void aSavedUserStartsDisabledAndCanBeEnabled() {
+    UserDto dto =
+        UserDto.builder()
+            .username("eva")
+            .email("eva@example.com")
+            .password("x")
+            .roles(Set.of())
+            .build();
+    UUID id = crud.save(dto).getId();
+    UserSecurity saved = users.findById(id).orElseThrow().getSecurity();
+    assertThat(saved.isEnabled()).isFalse();
+    assertThat(saved.getRegistrationDate()).isNotNull();
+    assertThat(saved.getVerificationToken()).isNotBlank();
+
+    crud.enable(id);
+    saved = users.findById(id).orElseThrow().getSecurity();
+    assertThat(saved.isEnabled()).isTrue();
+    assertThat(saved.getVerificationToken()).isNull();
+  }
+
+  @Test
+  void updatingKeepsTheSecurityAndTheSessions() {
+    openSession(ana);
+    UserDto dto =
+        UserDto.builder()
+            .username("ana")
+            .email("ANA@example.com") // her own
+            .name("Ana")
+            .roles(Set.of())
+            .security(UserSecurityDto.builder().enabled(false).banned(true).build())
+            .build();
+    assertThat(crud.update(ana.getId(), dto).getName()).isEqualTo("Ana");
+    assertThat(security(ana).isEnabled()).isTrue();
+    assertThat(security(ana).isBanned()).isFalse();
+    assertThat(sessions.findUserSessions(ana.getId())).hasSize(1);
+
+    dto.setEmail("BOB@example.com");
+    Assertions.assertThatThrownBy(() -> crud.update(ana.getId(), dto))
+        .isInstanceOf(BadRequestException.class);
+  }
+
+  @Test
+  void anUnknownRoleIsNamedByItsCode() {
+    UserDto dto =
+        UserDto.builder()
+            .username("eva")
+            .email("eva@example.com")
+            .password("x")
+            .roles(Set.of(RoleDto.builder().code("NO").build()))
+            .build();
+    Assertions.assertThatThrownBy(() -> crud.save(dto))
+        .isInstanceOfSatisfying(
+            NotFoundException.class, e -> assertThat(e.getMessageArgs()).containsExactly("NO"));
   }
 
   /** Otherwise, anyone who guesses passwords could log the real user out. */
@@ -164,6 +229,10 @@ class UserAdministrationTest {
   void invalidSearchesAreTheClientsFault(String text) {
     Assertions.assertThatThrownBy(() -> search.search(PageRequest.of(0, 10), text))
         .isInstanceOf(BadRequestException.class);
+  }
+
+  private UserSecurity security(User user) {
+    return users.findById(user.getId()).orElseThrow().getSecurity();
   }
 
   private void openSession(User user) {

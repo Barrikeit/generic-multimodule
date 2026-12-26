@@ -1,14 +1,10 @@
 package dev.barrikeit.config;
 
-import dev.barrikeit.util.constants.ConfigurationConstants;
 import java.util.List;
-import java.util.Locale;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.format.FormatterRegistry;
 import org.springframework.format.datetime.standard.DateTimeFormatterRegistrar;
 import org.springframework.http.converter.HttpMessageConverter;
@@ -56,28 +52,12 @@ public class WebMvcConfiguration implements WebMvcConfigurer {
     return new RequestMappingHandlerAdapter();
   }
 
-  @Override
-  public void configureDefaultServletHandling(DefaultServletHandlerConfigurer configurer) {
-    configurer.enable(ConfigurationConstants.DEFAULT_SERVLET_NAME);
-  }
-
   /** LocaleConfiguration */
   @Override
   public void addInterceptors(InterceptorRegistry registry) {
     LocaleChangeInterceptor localeChangeInterceptor = new LocaleChangeInterceptor();
     localeChangeInterceptor.setParamName("language");
     registry.addInterceptor(localeChangeInterceptor);
-  }
-
-  @Bean
-  public MessageSource messageSource() {
-    ResourceBundleMessageSource messageSource = new ResourceBundleMessageSource();
-    messageSource.addBasenames("i18n/messages", "i18n/errors");
-    messageSource.setCacheSeconds(300);
-    messageSource.setDefaultEncoding("UTF-8");
-    messageSource.setDefaultLocale(Locale.of("es", "ES"));
-    messageSource.setUseCodeAsDefaultMessage(true);
-    return messageSource;
   }
 
   /** DateTimeFormatConfiguration */

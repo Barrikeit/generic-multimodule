@@ -1,6 +1,7 @@
 package dev.barrikeit.service.dto;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import dev.barrikeit.core.data.dto.BaseDto;
 import dev.barrikeit.util.constants.UtilConstants;
 import jakarta.validation.constraints.NotNull;
@@ -17,7 +18,8 @@ public class UserSecurityDto extends BaseDto {
   @JsonFormat(pattern = UtilConstants.PATTERN_DATE_TIME)
   private OffsetDateTime registrationDate;
 
-  private String verificationToken;
+  /** Never in the JSON: any logged-in user can read the others. */
+  @JsonIgnore private String verificationToken;
 
   @NotNull @Builder.Default private boolean enabled = false;
 

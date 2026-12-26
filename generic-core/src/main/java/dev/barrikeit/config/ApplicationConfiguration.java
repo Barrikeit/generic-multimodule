@@ -2,10 +2,12 @@ package dev.barrikeit.config;
 
 import io.micrometer.observation.ObservationRegistry;
 import jakarta.servlet.ServletContext;
+import jakarta.validation.ValidatorFactory;
 import java.util.Arrays;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.actuate.autoconfigure.observation.ObservationRegistryCustomizer;
+import org.springframework.boot.autoconfigure.orm.jpa.HibernatePropertiesCustomizer;
 import org.springframework.boot.web.servlet.ServletContextInitializer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -29,6 +31,13 @@ public class ApplicationConfiguration implements ServletContextInitializer {
           Arrays.toString(env.getActiveProfiles()));
     }
     log.info("Application fully configured");
+  }
+
+  /** Entities are validated in the language of the request, not in the server's. */
+  @Bean
+  HibernatePropertiesCustomizer entityValidation(ValidatorFactory validatorFactory) {
+    return properties ->
+        properties.put("jakarta.persistence.validation.factory", validatorFactory);
   }
 
   @Bean

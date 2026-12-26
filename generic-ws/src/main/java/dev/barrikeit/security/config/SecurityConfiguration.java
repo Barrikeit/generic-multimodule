@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.util.StringUtils;
 
 /**
  * Application WebSocket security configuration.
@@ -37,5 +38,15 @@ public class SecurityConfiguration extends WebSocketSecurityConfiguration {
   @Override
   protected String apiPath() {
     return serverProperties.getServlet().getApiPath();
+  }
+
+  /** Adds the health check, because monitoring tools have no login. */
+  @Override
+  protected String[] publicEndpoints() {
+    return StringUtils.concatenateStringArrays(
+        super.publicEndpoints(),
+        new String[] {
+          "/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness"
+        });
   }
 }

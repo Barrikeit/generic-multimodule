@@ -3,6 +3,11 @@ package dev.barrikeit.service;
 import dev.barrikeit.config.ApplicationProperties;
 import dev.barrikeit.service.dto.UserDto;
 import dev.barrikeit.util.enums.EmailType;
+import jakarta.annotation.PreDestroy;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -19,11 +24,48 @@ public class EmailService {
   private final JavaMailSender mailSender;
   private final ApplicationProperties.MailProperties mailProperties;
 
+  // Not a bean: Spring would use it for @Async or in place of the application's own executor.
+  // Ordinary threads, because in Java 21 JavaMail blocks the ones that carry the virtual threads
+  private final ThreadPoolExecutor executor =
+      new ThreadPoolExecutor(
+          2,
+          2,
+          0,
+          TimeUnit.SECONDS,
+          new ArrayBlockingQueue<>(100),
+          Thread.ofPlatform()
+              .name("email-", 1)
+              .daemon()
+              .inheritInheritableThreadLocals(false)
+              .factory());
+
   public void sendEmail(UserDto user, EmailType emailType) {
     sendEmail(user, emailType, subject(emailType), body(user, emailType));
   }
 
+  /**
+   * In another thread: neither the request nor its transaction waits for the mail server. At most 100
+   * emails wait; the ones that don't fit are lost.
+   */
   public void sendEmail(UserDto user, EmailType emailType, String subject, String body) {
+    try {
+      executor.execute(() -> send(user, emailType, subject, body));
+    } catch (RejectedExecutionException e) {
+      logFailure(user, emailType, e);
+    }
+  }
+
+  /** Gives the emails left 3 seconds; the ones that need more are lost. */
+  @PreDestroy
+  void stop() throws InterruptedException {
+    executor.shutdown();
+    if (!executor.awaitTermination(3, TimeUnit.SECONDS)) {
+      int unsent = executor.getActiveCount() + executor.shutdownNow().size();
+      log.error("Failed to send {} emails: the application is stopping", unsent);
+    }
+  }
+
+  private void send(UserDto user, EmailType emailType, String subject, String body) {
     try {
       SimpleMailMessage message = new SimpleMailMessage();
       message.setFrom(mailProperties.getFrom());
@@ -33,13 +75,17 @@ public class EmailService {
       mailSender.send(message);
       log.info("Email [{}] sent to user {}", emailType, user.getId());
     } catch (Exception e) {
-      // the message of a mail exception quotes the address
-      log.error(
-          "Failed to send email [{}] to user {}: {}",
-          emailType,
-          user.getId(),
-          e.getClass().getSimpleName());
+      logFailure(user, emailType, e);
     }
+  }
+
+  /** Without the message of the exception, which can quote the address. */
+  private void logFailure(UserDto user, EmailType emailType, Exception e) {
+    log.error(
+        "Failed to send email [{}] to user {}: {}",
+        emailType,
+        user.getId(),
+        e.getClass().getSimpleName());
   }
 
   private String subject(EmailType type) {

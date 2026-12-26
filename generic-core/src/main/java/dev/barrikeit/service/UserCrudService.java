@@ -2,6 +2,7 @@ package dev.barrikeit.service;
 
 import dev.barrikeit.model.domain.Role;
 import dev.barrikeit.model.domain.User;
+import dev.barrikeit.model.domain.UserSecurity;
 import dev.barrikeit.model.repository.RoleRepository;
 import dev.barrikeit.model.repository.UserRepository;
 import dev.barrikeit.core.security.service.UserSessionService;
@@ -22,6 +23,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -66,85 +68,138 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
         .orElseThrow(() -> new NotFoundException(ExceptionConstants.ERROR_NOT_FOUND, username));
   }
 
+  /**
+   * Registers a user, disabled until its verification token is used. The token is in the returned
+   * DTO, but never in its JSON.
+   */
   @Override
   @Transactional
   public UserDto save(UserDto dto) {
-    User user = validateUserToCreateUpdate(dto, true);
-    generateUserForCreateUpdate(dto, user);
-    user.setUsername(dto.getUsername());
-    user.setPassword(passwordEncoder.encode(dto.getPassword()));
+    validateUsername(dto);
+    User user = new User();
+    validateEmail(dto, user);
+    if (isPasswordTooLong(dto.getPassword())) {
+      throw new BadRequestException(ExceptionConstants.ERROR_USER_PASSWORD_TOO_LONG);
+    }
+    validateRoles(dto, user);
     mapper.updateEntity(dto, user);
-    user.getSecurity().setRegistrationDate(TimeUtil.offsetDateTimeNow());
-    user.getSecurity().setVerificationToken(RandomUtil.randomBase64(14));
+    user.setPassword(passwordEncoder.encode(dto.getPassword()));
 
-    user = repository.save(user);
-    UserDto registeredUserDto = mapper.toDto(user);
-    emailService.ifPresent(es -> es.sendEmail(registeredUserDto, EmailType.REGISTER_USER));
+    UserSecurity security = new UserSecurity();
+    security.setRegistrationDate(TimeUtil.offsetDateTimeNow());
+    security.setVerificationToken(RandomUtil.randomBase64(14));
+    security.setOwner(user);
+    user.setSecurity(security);
+
+    // flush: a value that the entity does not accept is then a 400, and no email is sent
+    UserDto registeredUserDto = mapper.toDto(repository.saveAndFlush(user));
+    sendEmail(registeredUserDto, EmailType.REGISTER_USER);
     return registeredUserDto;
   }
 
+  /** Changes the data of the user, but not its security: see the methods below. */
   @Override
   @Transactional
   public UserDto update(UUID code, UserDto dto) {
-    validateToggleActivationUser(dto, true);
-    User user = validateUserToCreateUpdate(dto, false);
-    generateUserForCreateUpdate(dto, user);
+    User user =
+        repository
+            .findByUsernameEqualsIgnoreCase(dto.getUsername())
+            .orElseThrow(
+                () ->
+                    new BadRequestException(
+                        ExceptionConstants.ERROR_NOT_FOUND, dto.getUsername()));
+    validateEmail(dto, user);
+    validateRoles(dto, user);
     mapper.updateEntity(dto, user);
-
-    repository.save(user);
-    UserDto modifiedUserDto = mapper.toDto(user);
-    emailService.ifPresent(es -> es.sendEmail(modifiedUserDto, EmailType.UPDATED_USER));
-    return modifiedUserDto;
+    return saveAndNotify(user, EmailType.UPDATED_USER);
   }
 
   @Transactional
-  public UserDto toggleEnableUser(UserDto dto) {
-    validateToggleActivationUser(dto, false);
-    User user = validateUserToCreateUpdate(dto, false);
-    user.getSecurity().setEnabled(!dto.getSecurity().isEnabled());
-    user.getSecurity().setBanned(dto.getSecurity().isBanned());
-    user.getSecurity().setBanReason(dto.getSecurity().getBanReason());
+  public UserDto enable(UUID id) {
+    User user = findUser(id);
+    user.getSecurity().setEnabled(true);
+    user.getSecurity().setVerificationToken(null);
+    return saveAndNotify(user, EmailType.ENABLED_USER);
+  }
 
-    repository.save(user);
-    if (!user.getSecurity().isEnabled() || user.getSecurity().isBanned()) {
-      sessionService.revokeAll(user.getId()); // also closes the user's sockets in generic-ws
+  /** Also ends the sessions of the user, which closes its sockets in generic-ws. */
+  @Transactional
+  public UserDto disable(UUID id) {
+    User user = findOtherUser(id);
+    user.getSecurity().setEnabled(false);
+    user.getSecurity().setVerificationToken(null); // or the user could enable the account again
+    sessionService.revokeAll(id);
+    return saveAndNotify(user, EmailType.DISABLED_USER);
+  }
+
+  /** Also ends the sessions of the user, which closes its sockets in generic-ws. */
+  @Transactional
+  public UserDto ban(UUID id, String reason) {
+    User user = findOtherUser(id);
+    user.getSecurity().setBanned(true);
+    user.getSecurity().setBanDate(TimeUtil.offsetDateTimeNow());
+    user.getSecurity().setBanReason(reason);
+    user.getSecurity().setVerificationToken(null);
+    sessionService.revokeAll(id);
+    return saveAndNotify(user, EmailType.BANNED_USER);
+  }
+
+  /** Lifts a ban by an administrator, or the automatic lockout after failed logins. */
+  @Transactional
+  public UserDto unban(UUID id) {
+    User user = findUser(id);
+    user.getSecurity().setBanned(false);
+    user.getSecurity().setBanDate(null);
+    user.getSecurity().setBanReason(null);
+    user.getSecurity().setLoginAttempts(0);
+    return saveAndNotify(user, EmailType.UNBANNED_USER);
+  }
+
+  private UserDto saveAndNotify(User user, EmailType emailType) {
+    UserDto dto = mapper.toDto(repository.save(user));
+    sendEmail(dto, emailType);
+    return dto;
+  }
+
+  private void sendEmail(UserDto user, EmailType emailType) {
+    emailService.ifPresent(es -> es.sendEmail(user, emailType));
+  }
+
+  /** BCrypt only reads the first 72 bytes of a password, which are not the same as characters. */
+  public static boolean isPasswordTooLong(String password) {
+    return password != null && password.getBytes(StandardCharsets.UTF_8).length > 72;
+  }
+
+  private User findUser(UUID id) {
+    return repository
+        .findById(id)
+        .orElseThrow(() -> new NotFoundException(ExceptionConstants.ERROR_NOT_FOUND, id));
+  }
+
+  /** Nobody can disable or ban themselves. Over HTTP, the name of the login is the user's id. */
+  private User findOtherUser(UUID id) {
+    Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+    if (authentication != null && id.toString().equals(authentication.getName())) {
+      throw new BadRequestException(ExceptionConstants.ERROR_USER_DEACTIVATE_HIMSELF);
     }
-    UserDto modifiedUserDto = mapper.toDto(user);
-    emailService.ifPresent(
-        es ->
-            es.sendEmail(
-                modifiedUserDto,
-                !dto.getSecurity().isEnabled() ? EmailType.ENABLED_USER : EmailType.DISABLED_USER));
-    return modifiedUserDto;
+    return findUser(id);
   }
 
-  private User validateUserToCreateUpdate(UserDto dto, boolean isCreate) {
-    User user = validateUsername(dto, isCreate);
-    validateEmail(dto);
-    return user;
-  }
-
-  private User validateUsername(UserDto dto, boolean isCreate) {
-    User user = repository.findByUsernameEqualsIgnoreCase(dto.getUsername()).orElse(new User());
-    if (isCreate && !user.isNew()) {
-      throw new BadRequestException(
-          ExceptionConstants.ERROR_USER_NAME_ALREADY_EXISTS, dto.getUsername());
-    } else if (!isCreate && user.isNew()) {
-      throw new BadRequestException(ExceptionConstants.ERROR_NOT_FOUND, dto.getUsername());
-    }
-    return user;
-  }
-
-  private void validateEmail(UserDto dto) {
-    if (repository.findByEmailEqualsIgnoreCase(dto.getEmail()).isPresent()) {
-      throw new BadRequestException(
-          ExceptionConstants.ERROR_USER_EMAIL_ALREADY_EXISTS, dto.getEmail());
+  private void validateUsername(UserDto dto) {
+    if (repository.findByUsernameEqualsIgnoreCase(dto.getUsername()).isPresent()) {
+      throw new BadRequestException(ExceptionConstants.ERROR_USER_NAME_ALREADY_EXISTS);
     }
   }
 
-  private void generateUserForCreateUpdate(UserDto dto, User user) {
-    validateRoles(dto, user);
-    // añadir otras validaciones si fuera necesario
+  /** The email can be the user's own. */
+  private void validateEmail(UserDto dto, User user) {
+    repository
+        .findByEmailEqualsIgnoreCase(dto.getEmail())
+        .filter(owner -> !owner.equals(user))
+        .ifPresent(
+            owner -> {
+              throw new BadRequestException(ExceptionConstants.ERROR_USER_EMAIL_ALREADY_EXISTS);
+            });
   }
 
   private void validateRoles(UserDto dto, User user) {
@@ -157,29 +212,11 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
                           .findByCode(role.getCode())
                           .orElseThrow(
                               () ->
-                                  new NotFoundException(ExceptionConstants.ERROR_NOT_FOUND, role)))
+                                  new NotFoundException(
+                                      ExceptionConstants.ERROR_NOT_FOUND, role.getCode())))
               .collect(Collectors.toSet());
       user.getRoles().clear();
       user.getRoles().addAll(roles);
-    }
-  }
-
-  /**
-   * Un user no puede desactivarse a si mismo, se lanza BadRequestException en tal caso
-   *
-   * @param dto:      user que se pretende activar/desactivar
-   * @param isUpdate: si vale true se esta actualizando el user, si vale false se esta haciendo
-   *                  toggle de la propiedad habilitado
-   */
-  private void validateToggleActivationUser(UserDto dto, boolean isUpdate) {
-    Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-    String authenticatedUser = authentication.getName();
-
-    if (dto.getUsername().equals(authenticatedUser)
-        && ((isUpdate && !dto.getSecurity().isEnabled())
-        || (!isUpdate && dto.getSecurity().isEnabled()))) {
-      throw new BadRequestException(
-          ExceptionConstants.ERROR_USER_DEACTIVATE_HIMSELF, dto.getUsername());
     }
   }
 }

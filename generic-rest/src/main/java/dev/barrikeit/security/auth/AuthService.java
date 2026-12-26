@@ -49,7 +49,7 @@ public class AuthService extends dev.barrikeit.core.security.service.AuthService
             .username(registerDto.getUsername())
             .email(registerDto.getEmail())
             .password(registerDto.getPassword())
-            .roles(Set.of(RoleDto.builder().code("US").build()))
+            .roles(Set.of(RoleDto.builder().code("USR").build()))
             .build();
     return userDetailsService.register(userDto);
   }
