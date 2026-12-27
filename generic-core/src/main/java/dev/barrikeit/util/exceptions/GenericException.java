@@ -11,8 +11,9 @@ import org.springframework.web.ErrorResponseException;
 public class GenericException extends ErrorResponseException {
   @Serial private static final long serialVersionUID = 1L;
 
+  /** The message can be a key of i18n/errors_*.properties. */
   public GenericException(HttpStatus status, String message) {
-    super(status, ProblemDetail.forStatusAndDetail(status, message), new Throwable());
+    super(status, ProblemDetail.forStatusAndDetail(status, message), new Throwable(), message, null);
   }
 
   public GenericException(

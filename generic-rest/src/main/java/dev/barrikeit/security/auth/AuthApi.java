@@ -28,12 +28,17 @@ public interface AuthApi {
   @PostMapping("/register")
   Response<String> register(@RequestBody @Valid RegisterDto registerDto);
 
-  @Operation(summary = "Verify email using token")
+  @Operation(summary = "Verify an account with the code of its registration email",
+      description = "The code has 8 letters and numbers and works once. Lower case, spaces and hyphens are accepted.")
   @ApiResponses({
-      @ApiResponse(responseCode = "200", description = "Verified successfully")
+      @ApiResponse(responseCode = "200", description = "Verified successfully"),
+      @ApiResponse(responseCode = "404", description = "The code is not valid or has already been used"),
+      @ApiResponse(responseCode = "429", description = "Too many requests from the same address")
   })
   @PutMapping("/verify")
-  Response<Void> verify(@RequestParam("t") String token);
+  Response<Void> verify(
+      @Parameter(description = "Code of the registration email", required = true, example = "K7MPX4RT")
+      @RequestParam(name = "t", defaultValue = "") String code);
 
   @Operation(summary = "Login and obtain JWT tokens")
   @ApiResponses({

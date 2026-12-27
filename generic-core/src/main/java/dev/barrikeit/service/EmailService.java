@@ -102,12 +102,10 @@ public class EmailService {
 
   private String body(UserDto user, EmailType type) {
     String username = user.getUsername();
-    String baseUrl = mailProperties.getActivacionUrl();
-    String token = (user.getSecurity() != null) ? user.getSecurity().getVerificationToken() : "";
     return switch (type) {
       case REGISTER_USER -> String.format(
-          "Hello %s,%n%nYour account has been created. Please verify your email:%n%s/auth/verify?token=%s%n%nRegards",
-          username, baseUrl, token);
+          "Hello %s,%n%nYour account has been created. To activate it, enter this code:%n%n%s%n%nRegards",
+          username, user.getSecurity().getVerificationToken());
       case VERIFY_USER -> String.format(
           "Hello %s,%n%nYour account has been successfully verified.%n%nRegards", username);
       case UPDATED_USER -> String.format(

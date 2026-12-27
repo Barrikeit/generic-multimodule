@@ -4,8 +4,10 @@ import dev.barrikeit.core.web.filter.CorrelationIdFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.net.URI;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
+import org.springframework.context.MessageSource;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
@@ -13,6 +15,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.support.RequestContextUtils;
 
 /**
  * Application-specific exception handling that takes precedence over the core {@link
@@ -33,12 +36,24 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @Slf4j
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice
+@RequiredArgsConstructor
 public class AppExceptionController {
 
+  private final MessageSource messageSource;
+
+  /** The detail is translated if there is a text for its code. */
   @ExceptionHandler(ErrorResponseException.class)
   public ProblemDetail handleErrorResponse(ErrorResponseException ex, HttpServletRequest req) {
     log.debug("ErrorResponseException: {}", ex.getStatusCode());
     ProblemDetail problem = ex.getBody();
+    String code = ex.getDetailMessageCode();
+    String text =
+        messageSource.getMessage(
+            code, ex.getDetailMessageArguments(), null, RequestContextUtils.getLocale(req));
+    // generic-rest's MessageSource answers the code itself when it has no text
+    if (text != null && !text.equals(code)) {
+      problem.setDetail(text);
+    }
     problem.setInstance(URI.create(req.getRequestURI()));
     problem.setProperty("correlationId", MDC.get(CorrelationIdFilter.MDC_KEY));
     return problem;

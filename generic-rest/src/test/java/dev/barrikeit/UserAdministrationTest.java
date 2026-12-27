@@ -7,8 +7,10 @@ import dev.barrikeit.core.exception.NotFoundException;
 import dev.barrikeit.core.exception.UnauthorizedException;
 import dev.barrikeit.core.security.service.UserSessionService;
 import dev.barrikeit.core.security.util.TokenType;
+import dev.barrikeit.model.domain.Role;
 import dev.barrikeit.model.domain.User;
 import dev.barrikeit.model.domain.UserSecurity;
+import dev.barrikeit.model.repository.RoleRepository;
 import dev.barrikeit.model.repository.UserRepository;
 import dev.barrikeit.security.auth.BasicUserDetailsService;
 import dev.barrikeit.service.UserCrudService;
@@ -16,7 +18,10 @@ import dev.barrikeit.service.UserFilterService;
 import dev.barrikeit.service.dto.RoleDto;
 import dev.barrikeit.service.dto.UserDto;
 import dev.barrikeit.service.dto.UserSecurityDto;
+import dev.barrikeit.util.VerificationCode;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -28,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.PageRequest;
@@ -51,6 +57,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 class UserAdministrationTest {
 
   @Autowired UserRepository users;
+  @Autowired RoleRepository roles;
   @Autowired UserCrudService crud;
   @Autowired UserFilterService search;
   @Autowired BasicUserDetailsService logins;
@@ -73,6 +80,7 @@ class UserAdministrationTest {
     sessions.revokeAll(ana.getId());
     sessions.revokeAll(bob.getId());
     users.deleteAll();
+    roles.deleteAll();
   }
 
   @ParameterizedTest
@@ -102,6 +110,24 @@ class UserAdministrationTest {
     assertThat(saved.getBanDate() != null).isEqualTo(banned);
     assertThat(sessions.findUserSessions(ana.getId())).hasSize(left);
     assertThat(sessions.findUserSessions(bob.getId())).hasSize(1);
+  }
+
+  @Test
+  void aCodeThatAnotherAccountIsWaitingForIsNotRepeated() {
+    try (var codes = Mockito.mockStatic(VerificationCode.class)) {
+      codes.when(VerificationCode::random).thenReturn("AAAABBBB", "AAAABBBB", "CCCCDDDD");
+      for (String name : List.of("eva", "leo")) {
+        crud.save(
+            UserDto.builder()
+                .username(name)
+                .email(name + "@example.com")
+                .password("x")
+                .roles(Set.of())
+                .build());
+      }
+    }
+    assertThat(users.findByVerificationToken("AAAABBBB").orElseThrow().getUsername()).isEqualTo("eva");
+    assertThat(users.findByVerificationToken("CCCCDDDD").orElseThrow().getUsername()).isEqualTo("leo");
   }
 
   @Test
@@ -207,6 +233,92 @@ class UserAdministrationTest {
         .containsExactly("bob", "ana");
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"banned", "enabled"})
+  void flagsCanBeSorted(String flag) {
+    for (int i = 0; i < 9; i++) user("user" + i, i % 2 == 0, i % 3 == 0);
+    for (Sort sort : List.of(Sort.by(flag), Sort.by(flag).descending())) {
+      for (String text : new String[] {"", "username:user", "banned:true", "unpaged:true"}) {
+        List<Boolean> flags =
+            search.search(PageRequest.of(0, 20, sort), text).getContent().stream()
+                .map(UserDto::getSecurity)
+                .map(flag.equals("banned") ? UserSecurityDto::isBanned : UserSecurityDto::isEnabled)
+                .toList();
+        assertThat(flags)
+            .isNotEmpty()
+            .isSortedAccordingTo(
+                sort.isSorted() && sort.getOrderFor(flag).isAscending()
+                    ? Comparator.naturalOrder()
+                    : Comparator.reverseOrder());
+      }
+      Set<UUID> seen = new HashSet<>();
+      for (int page = 0; page < 6; page++) {
+        search.search(PageRequest.of(page, 2, sort), "").forEach(user -> seen.add(user.getId()));
+      }
+      assertThat(seen).hasSize(11); // nobody is repeated or missing
+    }
+  }
+
+  /** Each user once, by the alphabetically first of its roles. Ana and Bob have none. */
+  @ParameterizedTest
+  @CsvSource({"true, ''", "false, ''", "true, username:user", "false, username:user",
+      "true, roles:USR", "false, roles:USR"})
+  void usersWithSeveralRolesAreListedOnce(boolean ascending, String text) {
+    Role adm = role("ADM");
+    Role usr = role("USR");
+    Role wtc = role("WTC");
+    List<List<Role>> sets =
+        List.of(List.of(usr), List.of(wtc, usr, adm), List.of(wtc), List.of(usr, wtc));
+    for (int i = 0; i < 12; i++) {
+      User user = user("user" + i, true, false);
+      user.getRoles().addAll(sets.get(i % 4));
+      users.save(user);
+    }
+    Sort sort = ascending ? Sort.by("roles") : Sort.by("roles").descending();
+    int expected = text.isEmpty() ? 14 : text.startsWith("roles") ? 9 : 12;
+
+    List<UserDto> paged = new ArrayList<>();
+    for (int page = 0; page <= expected / 2; page++) {
+      var found = search.search(PageRequest.of(page, 2, sort), text);
+      assertThat(found.getTotalElements()).isEqualTo(expected);
+      paged.addAll(found.getContent());
+    }
+    String unpaged = text.isEmpty() ? "unpaged:true" : text + ";unpaged:true";
+    for (List<UserDto> found :
+        List.of(paged, search.search(PageRequest.of(0, 2, sort), unpaged).getContent())) {
+      assertThat(found).extracting(UserDto::getId).hasSize(expected).doesNotHaveDuplicates();
+      assertThat(
+              found.stream()
+                  .filter(user -> !user.getRoles().isEmpty())
+                  .map(user -> user.getRoles().stream().map(RoleDto::getCode).sorted().toList())
+                  .map(codes -> codes.get(0)))
+          .isSortedAccordingTo(
+              ascending ? Comparator.<String>naturalOrder() : Comparator.reverseOrder());
+    }
+  }
+
+  @Test
+  void rolesCanBeSortedWithAnotherSortAndSearch() {
+    Role adm = role("ADM");
+    Role usr = role("USR");
+    for (int i = 0; i < 6; i++) {
+      User user = user("user" + i, true, i < 4);
+      user.getRoles().addAll(i % 2 == 0 ? List.of(usr) : List.of(usr, adm));
+      users.save(user);
+    }
+    Sort sort = Sort.by("roles").and(Sort.by("username").descending());
+    for (String text : new String[] {"username:user;banned:true", "banned:true;roles:USR"}) {
+      List<String> names = new ArrayList<>();
+      for (int page = 0; page < 2; page++) {
+        var found = search.search(PageRequest.of(page, 2, sort), text);
+        assertThat(found.getTotalPages()).isEqualTo(2);
+        assertThat(found.getSort().isSorted()).isTrue(); // the answer says so
+        found.forEach(user -> names.add(user.getUsername()));
+      }
+      assertThat(names).containsExactly("user3", "user1", "user2", "user0");
+    }
+  }
+
   /** The entities inherit equality from core: by type and id, with a hash that saving keeps. */
   @Test
   void entitiesStayInTheirSetsWhenSaved() {
@@ -241,6 +353,13 @@ class UserAdministrationTest {
     sessions.createSession(
         user.getId(), jti, UUID.randomUUID().toString(), now, now.plusHours(1),
         TokenType.ACCESS.name());
+  }
+
+  private Role role(String code) {
+    Role role = new Role();
+    role.setCode(code);
+    role.setName(code);
+    return roles.save(role);
   }
 
   private User user(String name, boolean enabled, boolean banned) {

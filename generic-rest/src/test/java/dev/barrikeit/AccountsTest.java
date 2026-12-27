@@ -1,5 +1,6 @@
 package dev.barrikeit;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -10,6 +11,7 @@ import dev.barrikeit.model.domain.UserSecurity;
 import dev.barrikeit.model.repository.RoleRepository;
 import dev.barrikeit.model.repository.UserRepository;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -104,11 +106,11 @@ class AccountsTest {
     String body =
         """
         {"username":"mal","email":"mal@example.com","password":"%s","id":"%s","enabled":true,
-         "roles":[{"code":"ADM"}],"security":{"enabled":true,"verificationToken":"mine"}}"""
+         "roles":[{"code":"ADM"}],"security":{"enabled":true,"verificationToken":"MNEMNEMN"}}"""
             .formatted(PASSWORD, id("root"));
     assertThat(sendTo(api("/auth/register"), "POST", null, body, "en").statusCode()).isEqualTo(200);
     assertThat(tryLogin("mal").statusCode()).isEqualTo(401);
-    assertThat(verify("mine").statusCode()).isEqualTo(404);
+    assertThat(verify("MNEMNEMN").statusCode()).isEqualTo(404);
     JsonNode user = JSON.readTree(send("GET", "/users/mal", admin, null).body()).at("/content");
     assertThat(user.at("/roles").findValuesAsText("code")).containsExactly("USR");
     assertThat(user.at("/id").asText()).isNotEqualTo(id("root"));
@@ -178,6 +180,61 @@ class AccountsTest {
   }
 
   @Test
+  void failedLoginsDoNotChangeABan() throws Exception {
+    verify(register("ana"));
+    tryLogin("ana", "wrong");
+    act("ban", id("ana"), admin, reason(3));
+    JsonNode ban = security("ana");
+    for (int i = 0; i < 12; i++) {
+      assertThat(tryLogin("ana", "wrong").statusCode()).isEqualTo(401);
+    }
+    assertThat(security("ana")).isEqualTo(ban);
+    assertThat(ban.at("/loginAttempts").asInt()).isEqualTo(1);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"%s%s", " %s - %s ", "-%s%n%s-"})
+  void theCodeCanBeTypedInLowerCaseWithSpacesAndHyphens(String typed) throws Exception {
+    String code = register("ana");
+    assertThat(code).matches("[A-HJKMNP-Z2-9]{8}");
+    typed = typed.formatted(code.substring(0, 4), code.substring(4).toLowerCase());
+    assertThat(verify(URLEncoder.encode(typed, UTF_8)).statusCode()).isEqualTo(200);
+    login("ana");
+  }
+
+  @Test
+  void aCodeThatDoesNotWorkGivesTheSameErrorWhateverItIs() throws Exception {
+    String used = register("ana");
+    verify(used);
+    register("bob"); // whose code is not found by any of them
+    String wrong = used.equals("AAAABBBB") ? "BBBBAAAA" : "AAAABBBB";
+    for (String code :
+        new String[] {used, wrong, "", "%20", "%00", "AAAA%00BBBB", "AAAABBB", "AAAABBBB2", "AAAABBB0",
+            "%25", "%FF", "%3Cb%3E", "A".repeat(5000)}) {
+      for (String language : new String[] {"en", "es"}) {
+        var answer = sendTo(api("/auth/verify?t=" + code), "PUT", null, null, language);
+        assertThat(answer.statusCode()).as(code).isEqualTo(404);
+        JsonNode problem = JSON.readTree(answer.body());
+        assertThat(problem.toString())
+            .as(code)
+            .contains(
+                language.equals("en")
+                    ? "The code is not valid or has already been used"
+                    : "El código no es válido o ya se ha usado");
+        if (code.length() > 6) assertThat(answer.body()).doesNotContain(code);
+      }
+    }
+    assertThat(tryLogin("bob").statusCode()).isEqualTo(401);
+  }
+
+  @Test
+  void thereIsNoVerificationPage() throws Exception {
+    var answer = send("GET", "/public/verify?t=" + register("ana"), admin, null);
+    assertThat(answer.statusCode()).isEqualTo(404);
+    assertThat(tryLogin("ana").statusCode()).isEqualTo(401);
+  }
+
+  @Test
   void theReasonOfABan() throws Exception {
     verify(register("ana"));
     assertThat(act("ban", id("ana"), admin, reason(256)).statusCode()).isEqualTo(400);
@@ -201,7 +258,7 @@ class AccountsTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"disable", "ban", "enable"})
-  void anOldVerificationTokenIsNoWayBack(String action) throws Exception {
+  void anOldVerificationCodeIsNoWayBack(String action) throws Exception {
     String token = register("ana");
     act(action, id("ana"), admin, null);
     act("disable", id("ana"), admin, null);
@@ -230,10 +287,14 @@ class AccountsTest {
     assertThat(act(action, target, ana, null).statusCode()).isEqualTo(403);
     assertThat(act("ban", target, ana, reason(256)).statusCode()).isEqualTo(403);
     assertThat(act(action + "/", target, ana, null).statusCode()).isEqualTo(403);
-    // The handlerMapping bean also maps the controllers without the API path
-    for (String users : new String[] {"/users", "/%75sers", "/api/v1/%75sers"}) {
+    String encoded = "http://localhost:" + port + "/api/v1/%75sers/id/" + target + "/" + action;
+    assertThat(sendTo(encoded, "PUT", ana, null, "en").statusCode()).isEqualTo(403);
+    // Without the API path there is nothing, for administrators either
+    for (String users : new String[] {"/users", "/%75sers"}) {
       String path = "http://localhost:" + port + users + "/id/" + target + "/" + action;
-      assertThat(sendTo(path, "PUT", ana, null, "en").statusCode()).as(path).isEqualTo(403);
+      for (String token : new String[] {ana, admin}) {
+        assertThat(sendTo(path, "PUT", token, null, "en").statusCode()).as(path).isEqualTo(404);
+      }
     }
     login("root");
     var unknown = act(action, UUID.randomUUID().toString(), admin, null);

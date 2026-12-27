@@ -18,6 +18,10 @@ Build everything from the root with `mvn clean verify`. The database is describe
   `generic-ws`.
 - **Logins:** the access token lasts 10 minutes (24 hours in `dev`) and the refresh token 7 days. With
   5 open sessions, a new login ends the oldest.
+- **Rate limit:** login, registration, verification and refresh share 5 requests a minute for each client
+  address; any more get 429. Behind a reverse proxy, set its address in `TRUSTED_PROXIES`, or all of its
+  users share them. The settings are in `application-security.yaml`.
+- **SQL:** not logged. To see it in `dev`, set `show_sql` to `true` in `application-dev.yaml`.
 - **`MAIL_HOST`:** set it, with the other `MAIL_*` variables of `application-mail.yaml`, to send real
   email. If the mail server fails, the application only logs it. Two emails are sent at a time and 100 can
   wait: any more are lost, and logged as failed. When the application stops, it gives the ones left 3
@@ -27,8 +31,8 @@ Build everything from the root with `mvn clean verify`. The database is describe
 
 The migration `V1_3__inserts.sql` creates the administrator `keit`, with the password `1234`: change it.
 
-Requests to `generic-rest`, except `/api/v1/version`, need the header `app-called-service: generic-rest`.
-Without it, the ones below get an empty 400. The addresses go after the context path, which in `dev` is
+Requests to `generic-rest` need the header `app-called-service: generic-rest`, except `/api/v1/version`,
+`/api/v1/public/**` and the health check. Without it, the ones below get an empty 400. The addresses go after the context path, which in `dev` is
 `/generic-rest`:
 
 ```bash
@@ -37,10 +41,12 @@ curl -X POST http://localhost:9891/generic-rest/api/v1/auth/login \
   -d '{"username":"keit","password":"1234"}'
 ```
 
-**Registration:** `POST /api/v1/auth/register` creates a disabled account with the role `USR`. It can log
-in after `PUT /api/v1/auth/verify?t=<token>`, and each token works once. The email of the registration
-already carries the token, but the response returns it too, so that the template works without a mail
-server. A real project must stop returning it: otherwise verifying proves nothing about the address.
+**Registration:** `POST /api/v1/auth/register` creates a disabled account with the role `USR` and sends an
+email with a code of 8 letters and numbers. The user types it, and the project's frontend verifies the
+account with `PUT /api/v1/auth/verify?t=<code>`; only then can the user log in. Lower case, spaces and
+hyphens are accepted. Each code works once, and disabling, banning or enabling the account cancels it.
+The response of the registration returns the code too, so that the template works without a mail server.
+A real project must stop returning it: otherwise verifying proves nothing about the address.
 
 Usernames and emails are unique ignoring case: the migration `V1_4__users_unique_ignoring_case.sql` creates
 an index for each. If a database that already has users contains some that differ only in case, that
@@ -66,10 +72,24 @@ SELECT lower(email), array_agg(username) FROM users GROUP BY 1 HAVING count(*) >
 A user who is both disabled and banned needs `enable` and `unban`. Disabling and banning end the user's
 sessions at once, and their sockets in `generic-ws` within 30 seconds. Any other code that blocks users
 must call `UserSessionService.revokeAll` too. The lockout after more than 10 failed logins keeps the
-sessions: otherwise, anyone who guesses passwords could log the real user out.
+sessions: otherwise, anyone who guesses passwords could log the real user out. Failed logins do not change
+the date or the reason of a ban.
 
-The error texts, in English and Spanish, are in `generic-rest/src/main/resources`: `i18n/` and, for
-invalid fields, `ValidationMessages*.properties`.
+## Languages
+
+`?language=es` or `?language=en` on any address sets the language of that answer. Without it,
+`Accept-Language` decides. Any other language gets English. The texts are in
+`generic-rest/src/main/resources`: `i18n/` and, for invalid fields, `ValidationMessages*.properties`. To
+add a language, add its files there and the language to `RequestLocaleResolver`. The general titles of core's
+errors, such as `Unauthorized`, are always in English.
+
+## API docs and health check
+
+- **Swagger UI:** `/api/v1/public/swagger-ui`. In "Authorize", enter `generic-rest` as the header, and the
+  token of a login. The docs themselves are in `/api/v1/public/api-docs`.
+- **Health check:** `/actuator/health`, `/actuator/health/liveness` and `/actuator/health/readiness` need
+  neither login nor header. The first one answers 503 when the database is down, after up to 30 seconds.
+  Its details, and the rest of the actuator except `/actuator/info`, are for the role `ADM`.
 
 ## WebSocket
 

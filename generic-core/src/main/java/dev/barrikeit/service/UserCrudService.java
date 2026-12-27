@@ -9,8 +9,8 @@ import dev.barrikeit.core.security.service.UserSessionService;
 import dev.barrikeit.core.service.base.GenericCrudService;
 import dev.barrikeit.service.dto.UserDto;
 import dev.barrikeit.service.mapper.UserMapper;
-import dev.barrikeit.core.util.RandomUtil;
 import dev.barrikeit.core.util.TimeUtil;
+import dev.barrikeit.util.VerificationCode;
 import dev.barrikeit.util.constants.ExceptionConstants;
 import dev.barrikeit.util.enums.EmailType;
 import dev.barrikeit.core.exception.BadRequestException;
@@ -57,6 +57,13 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
     this.emailService = emailService;
   }
 
+  /** Like core's, with a translated error. */
+  @Override
+  @Transactional(readOnly = true)
+  public UserDto find(UUID id) {
+    return mapper.toDto(findUser(id));
+  }
+
   public UserDto findByUsername(final String username) {
     User user = findEntityByUsername(username);
     return mapper.toDto(user);
@@ -69,7 +76,7 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
   }
 
   /**
-   * Registers a user, disabled until its verification token is used. The token is in the returned
+   * Registers a user, disabled until its verification code is used. The code is in the returned
    * DTO, but never in its JSON.
    */
   @Override
@@ -87,7 +94,7 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
 
     UserSecurity security = new UserSecurity();
     security.setRegistrationDate(TimeUtil.offsetDateTimeNow());
-    security.setVerificationToken(RandomUtil.randomBase64(14));
+    security.setVerificationToken(newVerificationCode());
     security.setOwner(user);
     user.setSecurity(security);
 
@@ -95,6 +102,15 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
     UserDto registeredUserDto = mapper.toDto(repository.saveAndFlush(user));
     sendEmail(registeredUserDto, EmailType.REGISTER_USER);
     return registeredUserDto;
+  }
+
+  /** One that no other account is waiting for: the code alone says which account to verify. */
+  private String newVerificationCode() {
+    String code;
+    do {
+      code = VerificationCode.random();
+    } while (repository.existsBySecurityVerificationToken(code));
+    return code;
   }
 
   /** Changes the data of the user, but not its security: see the methods below. */

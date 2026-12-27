@@ -57,6 +57,16 @@ class HealthTest {
     }
   }
 
+  /** Nothing here is translated, but clients can send the parameter of generic-rest. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "/actuator/health?language=es", "/api/v1/version?language=es", "/api/v1/version?language=xx"
+      })
+  void aLanguageIsNotAnError(String path) throws Exception {
+    assertThat(get(path, null).statusCode()).isEqualTo(200);
+  }
+
   @Test
   void withoutADatabaseItIsDown() throws Exception {
     doThrow(new SQLException("down")).when(dataSource).getConnection();

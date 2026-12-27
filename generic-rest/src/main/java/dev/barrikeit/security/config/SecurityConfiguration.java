@@ -24,7 +24,11 @@ import org.springframework.security.config.annotation.web.configurers.HeadersCon
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.HeaderWriter;
+import org.springframework.security.web.header.writers.ContentSecurityPolicyHeaderWriter;
 import org.springframework.security.web.header.writers.StaticHeadersWriter;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -36,6 +40,15 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 @ConditionalOnProperty(name = "security.enabled", havingValue = "true", matchIfMissing = true)
 @Import(SecurityExceptionHandler.class)
 public class SecurityConfiguration {
+
+  /** Public and without the application header, because monitoring tools have neither. */
+  private static final String[] HEALTH_ENDPOINTS = {
+    "/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness"
+  };
+
+  /** They share one limit for each client address. */
+  private static final List<String> RATE_LIMITED =
+      List.of("/auth/login", "/auth/register", "/auth/refresh", "/auth/verify");
 
   private final ApplicationProperties.ServerProperties serverProperties;
   private final SecurityProperties securityProperties;
@@ -53,7 +66,7 @@ public class SecurityConfiguration {
             headers ->
                 headers
                     .frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin)
-                    .contentSecurityPolicy(csp -> csp.policyDirectives("default-src 'self'"))
+                    .addHeaderWriter(contentSecurityPolicy(apiPath))
                     .addHeaderWriter(
                         new StaticHeadersWriter(
                             "Referrer-Policy", "strict-origin-when-cross-origin"))
@@ -81,16 +94,17 @@ public class SecurityConfiguration {
                         apiPath + "/version",
                         apiPath + "/auth/**")
                     .permitAll()
-                    // Actuator — restricted to ADMIN role
-                    .requestMatchers("/actuator/health", "/actuator/info")
+                    // Actuator — restricted to the ADM role
+                    .requestMatchers(HEALTH_ENDPOINTS)
+                    .permitAll()
+                    .requestMatchers("/actuator/info")
                     .permitAll()
                     .requestMatchers("/actuator/**")
-                    .hasAuthority("ADMIN")
+                    .hasAuthority("ADM")
                     // Domain endpoints
                     // Any change to someone's account. The whole subtree, so that no spelling of the
-                    // path is left out, and without the prefix too: WebMvcConfiguration's
-                    // handlerMapping registers the controllers a second time without it
-                    .requestMatchers(HttpMethod.PUT, apiPath + "/users/id/**", "/users/id/**")
+                    // path is left out
+                    .requestMatchers(HttpMethod.PUT, apiPath + "/users/id/**")
                     .hasAuthority("ADM")
                     .requestMatchers(apiPath + "/watchdog/**")
                     .hasAuthority("WTC")
@@ -104,6 +118,18 @@ public class SecurityConfiguration {
     http.addFilterAfter(jwtFilter(), AppHeaderValidatorFilter.class);
 
     return http.build();
+  }
+
+  /** Swagger UI needs inline styles and images: allowed only in its own pages. */
+  private static HeaderWriter contentSecurityPolicy(String apiPath) {
+    RequestMatcher docs =
+        PathPatternRequestMatcher.withDefaults().matcher(apiPath + "/public/swagger-ui/**");
+    HeaderWriter strict = new ContentSecurityPolicyHeaderWriter("default-src 'self'");
+    HeaderWriter relaxed =
+        new ContentSecurityPolicyHeaderWriter(
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:");
+    return (request, response) ->
+        (docs.matches(request) ? relaxed : strict).writeHeaders(request, response);
   }
 
   @Bean
@@ -127,15 +153,14 @@ public class SecurityConfiguration {
   public RateLimitingFilter rateLimitingFilter() {
     SecurityProperties.RateLimitProperties rl = securityProperties.getRateLimit();
     if (rl == null) {
-      return new RateLimitingFilter(
-          false, 5, 5, 1, List.of("/auth/login", "/auth/register", "/auth/refresh"));
+      return new RateLimitingFilter(false, 5, 5, 1, RATE_LIMITED);
     }
     return new RateLimitingFilter(
         rl.isEnabled(),
         rl.getCapacity(),
         rl.getRefillTokens(),
         rl.getRefillPeriodMinutes(),
-        List.of("/auth/login", "/auth/register", "/auth/refresh"),
+        RATE_LIMITED,
         rl.getTrustedProxies());
   }
 
@@ -147,7 +172,9 @@ public class SecurityConfiguration {
   @Bean
   public AppHeaderValidatorFilter appHeaderValidatorFilter() {
     return new AppHeaderValidatorFilter(
-        serverProperties.getServlet().getApiPath(), securityProperties.getAppValidatorFilter());
+        serverProperties.getServlet().getApiPath(),
+        securityProperties.getAppValidatorFilter(),
+        List.of("/public", "/error", "/version", "/actuator/health"));
   }
 
   private static List<String> splitTrimmed(String csv) {

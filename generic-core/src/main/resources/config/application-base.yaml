@@ -21,7 +21,7 @@ spring:
       hibernate:
         synonyms: false
         format_sql: true
-        show_sql: true
+        show_sql: false # a project can turn it on in application-dev.yaml
         default_schema: generic # or set the search_path in the database for the user
         generate_statistics: false
         enable_lazy_load_no_trans: true

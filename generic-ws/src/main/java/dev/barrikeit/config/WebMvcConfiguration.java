@@ -10,12 +10,7 @@ import org.springframework.format.datetime.standard.DateTimeFormatterRegistrar;
 import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.servlet.HandlerAdapter;
-import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.config.annotation.*;
-import org.springframework.web.servlet.i18n.LocaleChangeInterceptor;
-import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
-import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 @Slf4j
 @Configuration
@@ -40,24 +35,6 @@ public class WebMvcConfiguration implements WebMvcConfigurer {
   @Bean
   public HttpMessageConverter<Object> jsonConverter() {
     return new MappingJackson2HttpMessageConverter();
-  }
-
-  @Bean
-  public HandlerMapping handlerMapping() {
-    return new RequestMappingHandlerMapping();
-  }
-
-  @Bean
-  public HandlerAdapter handlerAdapter() {
-    return new RequestMappingHandlerAdapter();
-  }
-
-  /** LocaleConfiguration */
-  @Override
-  public void addInterceptors(InterceptorRegistry registry) {
-    LocaleChangeInterceptor localeChangeInterceptor = new LocaleChangeInterceptor();
-    localeChangeInterceptor.setParamName("language");
-    registry.addInterceptor(localeChangeInterceptor);
   }
 
   /** DateTimeFormatConfiguration */

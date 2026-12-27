@@ -62,6 +62,15 @@ class SecurityRegressionTest {
   }
 
   @Test
+  void codesCannotBeTriedWithoutLimit() throws Exception {
+    for (int i = 0; i < 5; i++) {
+      assertThat(send("PUT", "/auth/verify?t=AAAABBB" + (i + 2), null).statusCode()).isEqualTo(404);
+    }
+    assertThat(send("PUT", "/auth/verify?t=AAAABBBB", null).statusCode()).isEqualTo(429);
+    assertThat(login("/login", "10.0.0.1")).isEqualTo(429); // the limit is shared
+  }
+
+  @Test
   void onlyAnAccessTokenOpensASession() throws Exception {
     BasicUserDetails user =
         new BasicUserDetails(

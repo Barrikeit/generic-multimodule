@@ -18,7 +18,7 @@ import org.springframework.stereotype.Service;
  * <p>Extends the core {@link dev.barrikeit.core.security.service.AuthService} — {@code login}, {@code
  * logout} and {@code refresh} are inherited unchanged (brute-force lockout lives in {@link
  * BasicUserDetailsService#authenticate}). Only the application-specific behaviour is added:
- * registration with email + verification token, email verification, and session check.
+ * registration with email + verification code, email verification, and session check.
  *
  * <p>Bean name {@code authService} suppresses core's auto-configured default via {@code
  * @ConditionalOnMissingBean(name="authService")}.
@@ -41,7 +41,7 @@ public class AuthService extends dev.barrikeit.core.security.service.AuthService
     this.jwtUtil = jwtUtil;
   }
 
-  /** Registers a new user with the default role, returning a URL-safe verification token. */
+  /** Registers a new user with the default role, returning the verification code of the email. */
   @Override
   public String register(RegisterDto registerDto) {
     UserDto userDto =
@@ -54,9 +54,9 @@ public class AuthService extends dev.barrikeit.core.security.service.AuthService
     return userDetailsService.register(userDto);
   }
 
-  /** Verifies and activates a user account using a verification token. */
-  public void verify(String verificationToken) {
-    userDetailsService.verify(verificationToken);
+  /** Verifies and activates a user account with the code of the registration email. */
+  public void verify(String verificationCode) {
+    userDetailsService.verify(verificationCode);
   }
 
   /** Validates that a token is an access token and its session is still active (not revoked). */

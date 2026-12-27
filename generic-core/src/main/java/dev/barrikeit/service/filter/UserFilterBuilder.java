@@ -6,11 +6,13 @@ import dev.barrikeit.service.dto.UserDto;
 import dev.barrikeit.core.service.filter.base.BaseFilterBuilder;
 import dev.barrikeit.service.filter.specification.RoleFilterSpecification;
 import dev.barrikeit.service.filter.specification.SecurityFlagSpecification;
+import dev.barrikeit.service.filter.specification.UserOrderSpecification;
 import dev.barrikeit.core.service.filter.specification.base.SearchCriteria;
 import dev.barrikeit.core.service.filter.specification.base.SearchOperation;
 import dev.barrikeit.util.constants.EntityConstants;
 import dev.barrikeit.util.constants.ExceptionConstants;
 import dev.barrikeit.core.exception.BadRequestException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.util.ObjectUtils;
@@ -18,12 +20,17 @@ import org.springframework.util.ObjectUtils;
 @Getter
 public class UserFilterBuilder extends BaseFilterBuilder<UserDto, UserFilter> {
 
+  /** Has the sort of the search, which the page does not. */
+  private final UserOrderSpecification order;
+
   public UserFilterBuilder(Pageable page, String search) {
     super(page, search);
     // Once the names are validated: core only accepts keys that start with a field of the entity
     getFilters().stream()
         .filter(param -> param.getSpecification() instanceof SecurityFlagSpecification)
         .forEach(param -> param.setKey(UserFilter.SECURITY.concat(".").concat(param.getKey())));
+    this.order = new UserOrderSpecification(getPage().getSort());
+    setPage(PageRequest.of(page.getPageNumber(), page.getPageSize()));
   }
 
   @Override
@@ -64,12 +71,21 @@ public class UserFilterBuilder extends BaseFilterBuilder<UserDto, UserFilter> {
         .build();
   }
 
+  /** Ends by id: with equal values, as in yes/no fields, pages would repeat users and skip others. */
+  @Override
+  public Sort getSort() {
+    Sort sort = super.getSort();
+    return sort.isSorted() ? sort.and(Sort.by(EntityConstants.ID)) : sort;
+  }
+
   @Override
   public Sort.Order assignPropertyOrder(String property, Sort.Order order) {
-    String propertyOrder = property;
-    if (property.equals(EntityConstants.ROLES)) {
-      propertyOrder = EntityConstants.ROLES.concat(".").concat(EntityConstants.CODE);
-    }
+    String propertyOrder =
+        switch (property) {
+          case UserFilter.FILTER_ENABLED, UserFilter.FILTER_BANNED ->
+              UserFilter.SECURITY.concat(".").concat(property);
+          default -> property;
+        };
 
     return new Sort.Order(order.getDirection(), propertyOrder);
   }

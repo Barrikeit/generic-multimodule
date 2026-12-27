@@ -5,8 +5,6 @@ public class ConfigurationConstants {
     throw new IllegalStateException("Constants class");
   }
 
-  public static final String DEFAULT_SERVLET_NAME = "/generic";
-
   public static final String COMPONENT_PACKAGE_TO_SCAN = "dev.barrikeit";
   public static final String APPLICATION_PACKAGE = "dev.barrikeit.application";
 

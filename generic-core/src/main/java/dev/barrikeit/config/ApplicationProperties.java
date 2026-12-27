@@ -71,7 +71,6 @@ public class ApplicationProperties {
     private String user;
     private String pass;
     private String from;
-    private String activacionUrl;
     private Properties properties;
 
     @Getter

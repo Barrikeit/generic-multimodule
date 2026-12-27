@@ -1,6 +1,5 @@
 package dev.barrikeit.config;
 
-import dev.barrikeit.util.constants.ConfigurationConstants;
 import java.util.List;
 import java.util.Locale;
 import lombok.RequiredArgsConstructor;
@@ -8,81 +7,80 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.format.FormatterRegistry;
 import org.springframework.format.datetime.standard.DateTimeFormatterRegistrar;
+import org.springframework.http.converter.ByteArrayHttpMessageConverter;
 import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.servlet.HandlerAdapter;
-import org.springframework.web.servlet.HandlerMapping;
-import org.springframework.web.servlet.config.annotation.*;
-import org.springframework.web.servlet.i18n.LocaleChangeInterceptor;
-import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
-import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+import org.springframework.web.servlet.LocaleResolver;
+import org.springframework.web.servlet.config.annotation.DelegatingWebMvcConfiguration;
+import org.springframework.web.servlet.config.annotation.PathMatchConfigurer;
 
+/**
+ * Takes the place of {@code @EnableWebMvc}, which does not let an application change the {@code
+ * LocaleResolver}. The methods that override another must call it: the libraries' own settings,
+ * such as those of Swagger UI, arrive through it.
+ */
 @Slf4j
 @Configuration
-@EnableWebMvc
 @RequiredArgsConstructor
-public class WebMvcConfiguration implements WebMvcConfigurer {
+public class WebMvcConfiguration extends DelegatingWebMvcConfiguration {
 
   private final ApplicationProperties.ServerProperties serverProperties;
 
   @Override
-  public void configurePathMatch(PathMatchConfigurer configurer) {
+  protected void configurePathMatch(PathMatchConfigurer configurer) {
+    super.configurePathMatch(configurer);
     configurer.addPathPrefix(
         serverProperties.getServlet().getApiPath(),
         c -> c.isAnnotationPresent(RestController.class));
   }
 
+  /**
+   * Not all of Spring's own, which would also read and write YAML. The order matters: the JSON one
+   * accepts everything, and would send the API docs, which are bytes, as a base64 string.
+   */
   @Override
-  public void configureMessageConverters(List<HttpMessageConverter<?>> converters) {
-    converters.add(jsonConverter());
-  }
-
-  @Bean
-  public HttpMessageConverter<Object> jsonConverter() {
-    return new MappingJackson2HttpMessageConverter();
-  }
-
-  @Bean
-  public HandlerMapping handlerMapping() {
-    return new RequestMappingHandlerMapping();
-  }
-
-  @Bean
-  public HandlerAdapter handlerAdapter() {
-    return new RequestMappingHandlerAdapter();
-  }
-
-  @Override
-  public void configureDefaultServletHandling(DefaultServletHandlerConfigurer configurer) {
-    configurer.enable(ConfigurationConstants.DEFAULT_SERVLET_NAME);
+  protected void configureMessageConverters(List<HttpMessageConverter<?>> converters) {
+    super.configureMessageConverters(converters);
+    converters.add(new ByteArrayHttpMessageConverter());
+    converters.add(new StringHttpMessageConverter());
+    converters.add(new MappingJackson2HttpMessageConverter());
   }
 
   /** LocaleConfiguration */
+  @Bean
   @Override
-  public void addInterceptors(InterceptorRegistry registry) {
-    LocaleChangeInterceptor localeChangeInterceptor = new LocaleChangeInterceptor();
-    localeChangeInterceptor.setParamName("language");
-    registry.addInterceptor(localeChangeInterceptor);
+  public LocaleResolver localeResolver() {
+    return new RequestLocaleResolver();
   }
 
+  /** Static: Spring needs it before there is a servlet context, which the rest of the class uses. */
   @Bean
-  public MessageSource messageSource() {
+  public static MessageSource messageSource() {
     ResourceBundleMessageSource messageSource = new ResourceBundleMessageSource();
     messageSource.addBasenames("i18n/messages", "i18n/errors");
     messageSource.setCacheSeconds(300);
     messageSource.setDefaultEncoding("UTF-8");
-    messageSource.setDefaultLocale(Locale.of("es", "ES"));
+    messageSource.setDefaultLocale(Locale.ENGLISH);
     messageSource.setUseCodeAsDefaultMessage(true);
     return messageSource;
   }
 
+  /** The texts of {@link #messageSource}, in the language of the request being answered. */
+  @Bean
+  public MessageSourceAccessor texts(MessageSource messageSource) {
+    return new MessageSourceAccessor(messageSource);
+  }
+
   /** DateTimeFormatConfiguration */
   @Override
-  public void addFormatters(FormatterRegistry registry) {
+  protected void addFormatters(FormatterRegistry registry) {
+    super.addFormatters(registry);
     DateTimeFormatterRegistrar registrar = new DateTimeFormatterRegistrar();
     registrar.setUseIsoFormat(true);
     registrar.registerFormatters(registry);

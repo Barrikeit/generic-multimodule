@@ -6,9 +6,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import dev.barrikeit.config.ApplicationProperties;
 import dev.barrikeit.service.EmailService;
 import dev.barrikeit.service.dto.UserDto;
+import dev.barrikeit.service.dto.UserSecurityDto;
 import dev.barrikeit.util.enums.EmailType;
 import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -16,6 +19,31 @@ import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 
 class EmailServiceTest {
+
+  @Test
+  void theRegistrationEmailHasTheCodeOnItsOwnLineAndNoLink() throws Exception {
+    BlockingQueue<String> sent = new LinkedBlockingQueue<>();
+    JavaMailSenderImpl server =
+        new JavaMailSenderImpl() {
+          @Override
+          public void send(SimpleMailMessage message) {
+            sent.add(message.getText());
+          }
+        };
+    ApplicationProperties.MailProperties properties = new ApplicationProperties.MailProperties();
+    EmailService emails = new EmailService(server, properties);
+    UserDto user =
+        UserDto.builder()
+            .id(UUID.randomUUID())
+            .username("ana")
+            .security(UserSecurityDto.builder().verificationToken("K7MPX4RT").build())
+            .build();
+
+    emails.sendEmail(user, EmailType.REGISTER_USER);
+    String text = sent.poll(10, SECONDS);
+    assertThat(text.lines()).contains("K7MPX4RT");
+    assertThat(text).contains("enter this code").doesNotContain("http", "/", "null");
+  }
 
   /** With a mail server that does not answer: two emails being sent, 100 waiting and the rest lost. */
   @Test

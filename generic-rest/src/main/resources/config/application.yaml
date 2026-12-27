@@ -44,7 +44,7 @@ management:
       probes:
         enabled: true
       show-details: when-authorized
-      roles: ADMIN
+      roles: ADM
     metrics:
       enabled: true
   info:
@@ -59,13 +59,12 @@ info:
 
 springdoc:
   api-docs.path: /public/api-docs
-  packagesToScan: dev.barrikeit.rest,dev.barrikeit.core.security.rest
+  packagesToScan: dev.barrikeit.rest,dev.barrikeit.security.auth
   show-actuator: false
   swagger-ui:
     display-request-duration: true
     filter: true
     operations-sorter: method
-    path: /public/swagger-ui
-    use-root-path: true
+    path: ${server.servlet.api-path}/public/swagger-ui
   default-consumes-media-type: application/json
   default-produces-media-type: application/json

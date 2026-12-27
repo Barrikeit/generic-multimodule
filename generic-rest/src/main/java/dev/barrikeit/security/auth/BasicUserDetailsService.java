@@ -8,12 +8,10 @@ import dev.barrikeit.core.security.data.entity.BasicUserDetails;
 import dev.barrikeit.service.dto.UserDto;
 import dev.barrikeit.service.UserCrudService;
 import dev.barrikeit.core.util.TimeUtil;
+import dev.barrikeit.util.VerificationCode;
 import dev.barrikeit.util.constants.ExceptionConstants;
-import dev.barrikeit.core.exception.BadRequestException;
 import dev.barrikeit.core.exception.NotFoundException;
 import dev.barrikeit.core.exception.UnauthorizedException;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.GrantedAuthority;
@@ -99,28 +97,28 @@ public class BasicUserDetailsService extends dev.barrikeit.core.security.service
             });
   }
 
-  /** Returns the verification token, ready to be used in a URL. */
+  /** Returns the verification code. */
   public String register(final UserDto dto) {
-    return URLEncoder.encode(
-        userCrudService.save(dto).getSecurity().getVerificationToken(), StandardCharsets.UTF_8);
+    return userCrudService.save(dto).getSecurity().getVerificationToken();
   }
 
-  public void verify(final String verificationToken) {
+  /** Any code that does not work gives the same error, which does not repeat it. */
+  public void verify(final String verificationCode) {
     User registeredUser =
-        repository
-            .findByVerificationToken(verificationToken)
-            .orElseThrow(
-                () -> new NotFoundException(ExceptionConstants.ERROR_NOT_FOUND, verificationToken));
-    if (registeredUser.getSecurity().isEnabled()) {
-      throw new BadRequestException(ExceptionConstants.ERROR_USER_ALREADY_ENABLED);
-    } else {
-      registeredUser.getSecurity().setVerificationToken(null);
-      registeredUser.getSecurity().setEnabled(true);
-      repository.save(registeredUser);
-    }
+        VerificationCode.parse(verificationCode)
+            .flatMap(repository::findByVerificationToken)
+            .filter(user -> !user.getSecurity().isEnabled())
+            .orElseThrow(() -> new NotFoundException(ExceptionConstants.ERROR_USER_INVALID_CODE));
+    registeredUser.getSecurity().setVerificationToken(null);
+    registeredUser.getSecurity().setEnabled(true);
+    repository.save(registeredUser);
   }
 
+  /** Counts a failed login. An account that is already banned keeps its ban as it is. */
   public void checkAttempts(final User user) {
+    if (user.getSecurity().isBanned()) {
+      return;
+    }
     int loginAttempts = user.getSecurity().getLoginAttempts();
     if (loginAttempts < 10) {
       loginAttempts++;

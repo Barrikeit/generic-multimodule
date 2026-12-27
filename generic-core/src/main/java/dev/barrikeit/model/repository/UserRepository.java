@@ -26,4 +26,6 @@ public interface UserRepository extends GenericRepository<User, UUID>, FilterBas
 
   @Query("select u from User u inner join u.security s where s.verificationToken = :token")
   Optional<User> findByVerificationToken(@Param("token") String token);
+
+  boolean existsBySecurityVerificationToken(String token);
 }
