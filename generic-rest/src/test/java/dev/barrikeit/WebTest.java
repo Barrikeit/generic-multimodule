@@ -126,6 +126,28 @@ class WebTest {
   }
 
   @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "search=unpaged:zz|unpaged is not a valid search|unpaged no es un filtro",
+        "page=2147483647&size=2000|page number is too high|demasiado alto",
+        "sort=%25s%25d|%s%d is not a valid sort|%s%d no es un criterio",
+        "search=username:a%00b|username is not a valid search|username no es un filtro"
+      })
+  void unusualSearchesAnswer400(String query, String english, String spanish) throws Exception {
+    String path = "/users?" + query;
+    assertThat(get(API + path, token("ADM")).statusCode()).isEqualTo(400);
+    errorsInBothLanguages(path, english, spanish);
+  }
+
+  @Test
+  void aPagePastTheEndAnswers200() throws Exception {
+    var page = get(API + "/users?page=1000", token("ADM"));
+    assertThat(page.statusCode()).as(page.body()).isEqualTo(200);
+    assertThat(JSON.readTree(page.body()).at("/content/content")).isEmpty();
+  }
+
+  @ParameterizedTest
   @ValueSource(strings = {"GET", "POST", "PUT", "DELETE", "PATCH"})
   void unknownAddresses(String method) throws Exception {
     String token = "Bearer " + token("ADM");
