@@ -13,6 +13,7 @@ import org.springframework.boot.web.servlet.support.SpringBootServletInitializer
 @EnableConfigurationProperties({
   ApplicationProperties.GenericProperties.class,
   ApplicationProperties.ServerProperties.class,
+  ApplicationProperties.AccountProperties.class,
   ApplicationProperties.MailProperties.class,
 })
 public class GenericRestApplication extends SpringBootServletInitializer {

@@ -23,7 +23,8 @@ public class SecurityFlagSpecification implements Specification<User> {
   @Override
   public Predicate toPredicate(
       Root<User> root, CriteriaQuery<?> query, CriteriaBuilder criteriaBuilder) {
-    Path<Boolean> path = root.join(UserFilter.SECURITY).get(flag);
+    // With get, all the conditions share one join. With join, a hundred of them took 17 seconds
+    Path<Boolean> path = root.get(UserFilter.SECURITY).get(flag);
     return negated
         ? criteriaBuilder.notEqual(path, value)
         : criteriaBuilder.equal(path, value);

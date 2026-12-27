@@ -1,5 +1,6 @@
 package dev.barrikeit.config;
 
+import java.time.Duration;
 import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -60,6 +61,14 @@ public class ApplicationProperties {
         private boolean forceResponse;
       }
     }
+  }
+
+  @Getter
+  @Setter
+  @ConfigurationProperties(prefix = "accounts", ignoreUnknownFields = false)
+  public static class AccountProperties {
+    private Duration resetCodeValidity = Duration.ofMinutes(15);
+    private Duration verificationCodeValidity = Duration.ofHours(24);
   }
 
   @Getter

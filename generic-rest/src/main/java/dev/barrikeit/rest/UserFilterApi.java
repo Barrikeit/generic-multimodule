@@ -23,7 +23,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 @RequestMapping("/users")
 public interface UserFilterApi extends FilterBaseApi<UUID, UserDto> {
 
-  @Operation(summary = "Search users with pagination and optional search text")
+  @Operation(summary = "Search users with pagination and optional search text", description = "Only for ADM")
+  @ApiResponse(responseCode = "403", description = "Not an administrator")
   @ApiResponse(
       responseCode = "200",
       description = "Page of users",

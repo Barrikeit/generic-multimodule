@@ -2,8 +2,10 @@ package dev.barrikeit.rest;
 
 import dev.barrikeit.core.rest.Response;
 import dev.barrikeit.service.dto.BanDto;
+import dev.barrikeit.service.dto.ChangePasswordDto;
 import dev.barrikeit.service.dto.UserDto;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -12,6 +14,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -23,12 +26,36 @@ import org.springframework.web.bind.annotation.RequestMapping;
 @RequestMapping("/users")
 public interface UserCrudApi {
 
-  @Operation(summary = "List users", description = "Disabled in this API")
+  String OWN_ACCOUNT = "ADM can read any user, and the others only their own account";
+
+  @Operation(summary = "List users", description = "Disabled in this API. Only for ADM")
   @ApiResponse(responseCode = "403", description = "Endpoint disabled")
   @GetMapping(params = {"!page", "!size", "!sort", "!search"})
   Response<List<UserDto>> findAll();
 
-  @Operation(summary = "Find user by id")
+  @Operation(summary = "The logged-in user")
+  @ApiResponse(
+      responseCode = "200",
+      description = "Found",
+      content = @Content(schema = @Schema(implementation = UserDto.class)))
+  @GetMapping("/me")
+  Response<UserDto> me(@Parameter(hidden = true) Authentication authentication);
+
+  @Operation(
+      summary = "Change one's own password",
+      description = "Ends all the sessions of the user, including this one: log in again")
+  @ApiResponse(responseCode = "200", description = "Password changed")
+  @ApiResponse(
+      responseCode = "400",
+      description = "The current password is not correct, or the new one is not acceptable")
+  @ApiResponse(responseCode = "429", description = "Too many requests from the same address")
+  @PutMapping("/me/password")
+  Response<Void> changePassword(
+      @Parameter(hidden = true) Authentication authentication,
+      @RequestBody @Valid ChangePasswordDto dto);
+
+  @Operation(summary = "Find user by id", description = OWN_ACCOUNT)
+  @ApiResponse(responseCode = "403", description = "Someone else's account, or it does not exist")
   @ApiResponse(
       responseCode = "200",
       description = "Found",
@@ -36,7 +63,8 @@ public interface UserCrudApi {
   @GetMapping("/id/{id}")
   Response<UserDto> findById(@PathVariable("id") UUID id);
 
-  @Operation(summary = "Find user by username")
+  @Operation(summary = "Find user by username", description = OWN_ACCOUNT)
+  @ApiResponse(responseCode = "403", description = "Someone else's account, or it does not exist")
   @ApiResponse(
       responseCode = "200",
       description = "Found",

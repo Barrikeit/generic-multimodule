@@ -3,6 +3,7 @@ package dev.barrikeit.security.auth;
 import dev.barrikeit.model.domain.Module;
 import dev.barrikeit.model.domain.Role;
 import dev.barrikeit.model.domain.User;
+import dev.barrikeit.model.domain.UserSecurity;
 import dev.barrikeit.model.repository.UserRepository;
 import dev.barrikeit.core.security.data.entity.BasicUserDetails;
 import dev.barrikeit.service.dto.UserDto;
@@ -12,12 +13,16 @@ import dev.barrikeit.util.VerificationCode;
 import dev.barrikeit.util.constants.ExceptionConstants;
 import dev.barrikeit.core.exception.NotFoundException;
 import dev.barrikeit.core.exception.UnauthorizedException;
+import java.time.OffsetDateTime;
 import java.util.*;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Application {@link dev.barrikeit.core.security.service.BasicUserDetailsService} — loads users from the
@@ -31,11 +36,16 @@ public class BasicUserDetailsService extends dev.barrikeit.core.security.service
 
   private final UserRepository repository;
   private final UserCrudService userCrudService;
+  private final TransactionTemplate transactions;
 
-  public BasicUserDetailsService(UserRepository repository, UserCrudService userCrudService) {
+  public BasicUserDetailsService(
+      UserRepository repository,
+      UserCrudService userCrudService,
+      TransactionTemplate transactions) {
     super(PasswordEncoderFactories.createDelegatingPasswordEncoder());
     this.repository = repository;
     this.userCrudService = userCrudService;
+    this.transactions = transactions;
   }
 
   @Override
@@ -43,37 +53,85 @@ public class BasicUserDetailsService extends dev.barrikeit.core.security.service
     return toDetails(findByUsername(username));
   }
 
+  /** Called when a session is renewed: in the same transaction, a ban has to wait until it is. */
   @Override
   protected BasicUserDetails loadDetailsByCode(UUID userId) {
-    return toDetails(
-        repository
-            .findById(userId)
-            .orElseThrow(() -> new NotFoundException(ExceptionConstants.ERROR_NOT_FOUND, userId)));
+    return transactions.execute(
+        status ->
+            lock(userId)
+                .map(this::toDetails)
+                .orElseThrow(() -> new NotFoundException(ExceptionConstants.ERROR_NOT_FOUND, userId)));
   }
 
   /** Adds brute-force lockout on top of the standard credential check. */
   @Override
   public BasicUserDetails authenticate(String username, String rawPassword) {
-    User user;
-    try {
-      user = findByUsername(username);
-    } catch (NotFoundException e) {
-      throw new UnauthorizedException("exception.auth.bad-credentials");
+    return authenticate(username, rawPassword, Function.identity());
+  }
+
+  /**
+   * The same, and opens the session in the same transaction, so that a ban has to wait and then ends
+   * it.
+   */
+  public <T> T authenticate(
+      String username, String rawPassword, Function<BasicUserDetails, T> openSession) {
+    while (true) {
+      UserRepository.Credentials known =
+          repository
+              .findCredentialsByUsername(username)
+              .orElseThrow(BasicUserDetailsService::badCredentials);
+      // Before locking the account: BCrypt is slow. It would also ignore what comes after byte 72
+      // and accept it
+      boolean matches =
+          !UserCrudService.isPasswordTooLong(rawPassword)
+              && passwordEncoder.matches(rawPassword, known.getPassword());
+      // The failures are returned and not thrown, which would undo their count
+      Supplier<T> answer =
+          transactions.execute(
+              status -> {
+                User user = lock(known.getId()).orElseThrow(BasicUserDetailsService::badCredentials);
+                return known.getPassword().equals(user.getPassword())
+                    ? answer(user, matches, openSession)
+                    : null;
+              });
+      if (answer != null) {
+        return answer.get();
+      }
+      // The password has just changed: check the new one
     }
-    // BCrypt would ignore what comes after byte 72 and accept it
-    if (UserCrudService.isPasswordTooLong(rawPassword)
-        || !passwordEncoder.matches(rawPassword, user.getPassword())) {
-      checkAttempts(user);
-      throw new UnauthorizedException("exception.auth.bad-credentials");
+  }
+
+  private <T> Supplier<T> answer(
+      User user, boolean matches, Function<BasicUserDetails, T> openSession) {
+    if (!matches) {
+      checkAttempts(user.getSecurity());
+      return () -> {
+        throw badCredentials();
+      };
     }
     if (!user.getSecurity().isEnabled()) {
-      throw new UnauthorizedException("exception.auth.account-disabled");
+      return () -> {
+        throw new UnauthorizedException("exception.auth.account-disabled");
+      };
     }
     if (user.getSecurity().isBanned()) {
-      throw new UnauthorizedException("exception.auth.account-locked");
+      return () -> {
+        throw new UnauthorizedException("exception.auth.account-locked");
+      };
     }
-    updateLoginDateAndResetAttempts(user);
-    return toDetails(user);
+    user.getSecurity().setLoginDate(TimeUtil.offsetDateTimeNow());
+    user.getSecurity().setLoginAttempts(0);
+    T session = openSession.apply(toDetails(user));
+    return () -> session;
+  }
+
+  private static UnauthorizedException badCredentials() {
+    return new UnauthorizedException("exception.auth.bad-credentials");
+  }
+
+  /** The account, which nobody else can change until the transaction ends. */
+  private Optional<User> lock(UUID id) {
+    return repository.lockSecurity(id).flatMap(security -> repository.findById(id));
   }
 
   private BasicUserDetails toDetails(User user) {
@@ -104,56 +162,48 @@ public class BasicUserDetailsService extends dev.barrikeit.core.security.service
 
   /** Any code that does not work gives the same error, which does not repeat it. */
   public void verify(final String verificationCode) {
-    User registeredUser =
-        VerificationCode.parse(verificationCode)
-            .flatMap(repository::findByVerificationToken)
-            .filter(user -> !user.getSecurity().isEnabled())
-            .orElseThrow(() -> new NotFoundException(ExceptionConstants.ERROR_USER_INVALID_CODE));
-    registeredUser.getSecurity().setVerificationToken(null);
-    registeredUser.getSecurity().setEnabled(true);
-    repository.save(registeredUser);
+    String code = VerificationCode.parse(verificationCode).orElseThrow(BasicUserDetailsService::invalidCode);
+    transactions.executeWithoutResult(
+        status -> {
+          UserSecurity security =
+              repository
+                  .findIdByVerificationToken(code)
+                  .flatMap(repository::lockSecurity)
+                  .filter(found -> code.equals(found.getVerificationToken()))
+                  .filter(found -> !found.isEnabled())
+                  .filter(found -> isPending(found.getVerificationExpiresAt()))
+                  .orElseThrow(BasicUserDetailsService::invalidCode);
+          security.cancelVerificationCode();
+          security.setEnabled(true);
+        });
   }
 
-  /** Counts a failed login. An account that is already banned keeps its ban as it is. */
-  public void checkAttempts(final User user) {
-    if (user.getSecurity().isBanned()) {
-      return;
-    }
-    int loginAttempts = user.getSecurity().getLoginAttempts();
-    if (loginAttempts < 10) {
-      loginAttempts++;
-      user.getSecurity().setLoginAttempts(loginAttempts);
-    } else {
-      banUser(user);
-    }
-    repository.save(user);
+  private static NotFoundException invalidCode() {
+    return new NotFoundException(ExceptionConstants.ERROR_USER_INVALID_CODE);
+  }
+
+  private static boolean isPending(OffsetDateTime expiresAt) {
+    return expiresAt != null && expiresAt.isAfter(TimeUtil.offsetDateTimeNow());
   }
 
   /**
-   * The automatic lockout. It keeps the open sessions on purpose: otherwise, anyone who guesses
-   * passwords could log the real user out. An administrator bans with {@code
-   * UserCrudService.ban}, which does end them.
+   * Counts a failed login. An account that is already banned keeps its ban as it is.
+   *
+   * <p>The automatic lockout keeps the open sessions on purpose: otherwise, anyone who guesses
+   * passwords could log the real user out. An administrator bans with {@code UserCrudService.ban},
+   * which does end them.
    */
-  public User banUser(final User user) {
-    user.getSecurity().setBanned(Boolean.TRUE);
-    user.getSecurity().setBanDate(TimeUtil.offsetDateTimeNow());
-    return repository.save(user);
-  }
-
-  public User updateLoginDateAndResetAttempts(final User user) {
-    return repository.save(resetAttempts(updateLoginDate(user)));
-  }
-
-  private User resetAttempts(final User user) {
-    user.getSecurity().setBanned(false);
-    user.getSecurity().setBanDate(null);
-    user.getSecurity().setLoginAttempts(0);
-    return user;
-  }
-
-  private User updateLoginDate(final User user) {
-    user.getSecurity().setLoginDate(TimeUtil.offsetDateTimeNow());
-    return user;
+  private static void checkAttempts(UserSecurity security) {
+    if (security.isBanned()) {
+      return;
+    }
+    if (security.getLoginAttempts() < 10) {
+      security.setLoginAttempts(security.getLoginAttempts() + 1);
+    } else {
+      security.setBanned(true);
+      security.setBanDate(TimeUtil.offsetDateTimeNow());
+      security.cancelResetCode();
+    }
   }
 
   private List<? extends GrantedAuthority> getRoles(User user) {

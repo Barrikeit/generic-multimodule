@@ -41,6 +41,11 @@ public class EntityConstants {
   public static final String SURNAME2 = "surname2";
   public static final String REGISTRATION_DATE = "registration_date";
   public static final String VERIFICATION_TOKEN = "verification_token";
+  public static final String VERIFICATION_EXPIRES_AT = "verification_expires_at";
+  public static final String VERIFICATION_RESENT_AT = "verification_resent_at";
+  public static final String RESET_CODE = "reset_code";
+  public static final String RESET_CODE_EXPIRES_AT = "reset_code_expires_at";
+  public static final String RESET_CODE_SENT_AT = "reset_code_sent_at";
   public static final String ENABLED = "enabled";
   public static final String LOGIN_ATTEMPTS = "login_attempts";
   public static final String LOGIN_DATE = "login_date";

@@ -18,7 +18,7 @@ public class UserSecurityDto extends BaseDto {
   @JsonFormat(pattern = UtilConstants.PATTERN_DATE_TIME)
   private OffsetDateTime registrationDate;
 
-  /** Never in the JSON: any logged-in user can read the others. */
+  /** Never in the JSON: administrators can read the others. */
   @JsonIgnore private String verificationToken;
 
   @NotNull @Builder.Default private boolean enabled = false;

@@ -8,8 +8,11 @@ import dev.barrikeit.core.security.filter.JwtFilter;
 import dev.barrikeit.core.security.filter.RateLimitingFilter;
 import dev.barrikeit.core.security.service.UserSessionService;
 import dev.barrikeit.core.security.util.JwtUtil;
+import dev.barrikeit.model.repository.UserRepository;
 import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -17,12 +20,15 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.header.HeaderWriter;
 import org.springframework.security.web.header.writers.ContentSecurityPolicyHeaderWriter;
@@ -48,13 +54,22 @@ public class SecurityConfiguration {
 
   /** They share one limit for each client address. */
   private static final List<String> RATE_LIMITED =
-      List.of("/auth/login", "/auth/register", "/auth/refresh", "/auth/verify");
+      List.of(
+          "/auth/login",
+          "/auth/register",
+          "/auth/refresh",
+          "/auth/verify",
+          "/auth/verify/resend",
+          "/auth/password/forgot",
+          "/auth/password/reset",
+          "/users/me/password");
 
   private final ApplicationProperties.ServerProperties serverProperties;
   private final SecurityProperties securityProperties;
   private final SecurityExceptionHandler exceptionHandler;
   private final JwtUtil jwtUtil;
   private final UserSessionService userSessionService;
+  private final UserRepository userRepository;
 
   @Bean
   SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
@@ -108,7 +123,15 @@ public class SecurityConfiguration {
                     .hasAuthority("ADM")
                     .requestMatchers(apiPath + "/watchdog/**")
                     .hasAuthority("WTC")
-                    .requestMatchers(apiPath + "/users/**", apiPath + "/roles/**")
+                    // Before /users/{username}, for any logged-in user
+                    .requestMatchers(apiPath + "/users/me", apiPath + "/users/me/password")
+                    .authenticated()
+                    .requestMatchers(apiPath + "/users/id/{id}", apiPath + "/users/{username}")
+                    .access(SecurityConfiguration.this::ownAccount)
+                    // The list and the search, and any spelling of the ones above that they miss
+                    .requestMatchers(apiPath + "/users/**")
+                    .hasAuthority("ADM")
+                    .requestMatchers(apiPath + "/roles/**")
                     .authenticated()
                     .anyRequest()
                     .authenticated());
@@ -118,6 +141,25 @@ public class SecurityConfiguration {
     http.addFilterAfter(jwtFilter(), AppHeaderValidatorFilter.class);
 
     return http.build();
+  }
+
+  /** An administrator, or the account of the user. The name of the login is the user's id. */
+  private AuthorizationDecision ownAccount(
+      Supplier<Authentication> login, RequestAuthorizationContext context) {
+    Authentication user = login.get();
+    if (user.getAuthorities().stream().anyMatch(role -> "ADM".equals(role.getAuthority()))) {
+      return new AuthorizationDecision(true);
+    }
+    try {
+      UUID own = UUID.fromString(user.getName());
+      String id = context.getVariables().get("id");
+      return new AuthorizationDecision(
+          id != null
+              ? own.equals(UUID.fromString(id))
+              : userRepository.isUsernameOf(own, context.getVariables().get("username")));
+    } catch (IllegalArgumentException e) { // not logged in, or that is not an id
+      return new AuthorizationDecision(false);
+    }
   }
 
   /** Swagger UI needs inline styles and images: allowed only in its own pages. */

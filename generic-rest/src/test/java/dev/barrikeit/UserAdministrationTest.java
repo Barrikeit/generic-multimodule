@@ -21,6 +21,7 @@ import dev.barrikeit.service.dto.UserSecurityDto;
 import dev.barrikeit.util.VerificationCode;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -30,6 +31,7 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -295,6 +297,51 @@ class UserAdministrationTest {
           .isSortedAccordingTo(
               ascending ? Comparator.<String>naturalOrder() : Comparator.reverseOrder());
     }
+  }
+
+  /** All the roles that are asked for, with any operator: it has never made a difference for them. */
+  @ParameterizedTest
+  @CsvSource({
+    "roles:USR, user1 user2 user3",
+    "roles!USR, user1 user2 user3",
+    "roles:USR;roles:ADM, user2 user3",
+    "roles:ADM;roles=USR;roles:ADM, user2 user3",
+    "roles:ADM;roles:USR;roles:WTC, user3",
+    "roles:USR;banned:true;roles:ADM, user3",
+    "banned:false;roles:USR;username:user2, user2",
+    "roles:USR;roles:NO,",
+    "roles:usr,"
+  })
+  void usersWithAllTheRoles(String text, String names) {
+    Role adm = role("ADM");
+    Role usr = role("USR");
+    Role wtc = role("WTC");
+    List<List<Role>> sets =
+        List.of(List.of(), List.of(usr), List.of(usr, adm), List.of(usr, adm, wtc), List.of(wtc));
+    for (int i = 0; i < sets.size(); i++) {
+      User user = user("user" + i, true, i == 3);
+      user.getRoles().addAll(sets.get(i));
+      users.save(user);
+    }
+    List<String> expected = names == null ? List.of() : List.of(names.split(" "));
+    var found = search.search(PageRequest.of(0, 10, Sort.by("username")), text);
+    assertThat(found.getContent()).extracting(UserDto::getUsername).isEqualTo(expected);
+    assertThat(found.getTotalElements()).isEqualTo(expected.size());
+  }
+
+  /** With a join for each condition, the database needed minutes. */
+  @ParameterizedTest
+  @ValueSource(strings = {"roles:USR", "banned:false"})
+  @Timeout(value = 20, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  void repeatedConditionsAreNotSlow(String condition) {
+    Role usr = role("USR");
+    for (int i = 0; i < 20; i++) {
+      User user = user("user" + i, true, false);
+      user.getRoles().add(usr);
+      users.save(user);
+    }
+    String text = "username:user;" + String.join(";", Collections.nCopies(300, condition));
+    assertThat(search.search(PageRequest.of(0, 5), text).getTotalElements()).isEqualTo(20);
   }
 
   @Test

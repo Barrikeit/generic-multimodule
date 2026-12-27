@@ -75,7 +75,7 @@ class SecurityRegressionTest {
     BasicUserDetails user =
         new BasicUserDetails(
             UUID.randomUUID(), "someone", "", true, false,
-            List.of(new SimpleGrantedAuthority("US")), List.of());
+            List.of(new SimpleGrantedAuthority("ADM")), List.of());
     String access = UUID.randomUUID().toString();
     String refresh = UUID.randomUUID().toString();
     var now = TimeUtil.offsetDateTimeNow();

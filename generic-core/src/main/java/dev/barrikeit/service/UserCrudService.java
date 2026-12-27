@@ -1,5 +1,6 @@
 package dev.barrikeit.service;
 
+import dev.barrikeit.config.ApplicationProperties;
 import dev.barrikeit.model.domain.Role;
 import dev.barrikeit.model.domain.User;
 import dev.barrikeit.model.domain.UserSecurity;
@@ -37,6 +38,7 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
 
   private final RoleRepository roleRepository;
   private final UserSessionService sessionService;
+  private final ApplicationProperties.AccountProperties accountProperties;
   private final PasswordEncoder passwordEncoder =
       PasswordEncoderFactories.createDelegatingPasswordEncoder();
 
@@ -48,12 +50,14 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
       UserMapper mapper,
       RoleRepository roleRepository,
       UserSessionService sessionService,
+      ApplicationProperties.AccountProperties accountProperties,
       Optional<EmailService> emailService) {
     super(repository, mapper);
     this.repository = repository;
     this.mapper = mapper;
     this.roleRepository = roleRepository;
     this.sessionService = sessionService;
+    this.accountProperties = accountProperties;
     this.emailService = emailService;
   }
 
@@ -94,23 +98,31 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
 
     UserSecurity security = new UserSecurity();
     security.setRegistrationDate(TimeUtil.offsetDateTimeNow());
-    security.setVerificationToken(newVerificationCode());
+    setNewVerificationCode(security);
     security.setOwner(user);
     user.setSecurity(security);
 
     // flush: a value that the entity does not accept is then a 400, and no email is sent
     UserDto registeredUserDto = mapper.toDto(repository.saveAndFlush(user));
-    sendEmail(registeredUserDto, EmailType.REGISTER_USER);
+    emailService.ifPresent(
+        es ->
+            es.sendCode(
+                registeredUserDto,
+                EmailType.REGISTER_USER,
+                security.getVerificationToken(),
+                accountProperties.getVerificationCodeValidity()));
     return registeredUserDto;
   }
 
   /** One that no other account is waiting for: the code alone says which account to verify. */
-  private String newVerificationCode() {
+  public void setNewVerificationCode(UserSecurity security) {
     String code;
     do {
       code = VerificationCode.random();
     } while (repository.existsBySecurityVerificationToken(code));
-    return code;
+    security.setVerificationToken(code);
+    security.setVerificationExpiresAt(
+        TimeUtil.offsetDateTimeNow().plus(accountProperties.getVerificationCodeValidity()));
   }
 
   /** Changes the data of the user, but not its security: see the methods below. */
@@ -119,7 +131,8 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
   public UserDto update(UUID code, UserDto dto) {
     User user =
         repository
-            .findByUsernameEqualsIgnoreCase(dto.getUsername())
+            .findCredentialsByUsername(dto.getUsername())
+            .map(found -> lockUser(found.getId())) // saving also writes the password
             .orElseThrow(
                 () ->
                     new BadRequestException(
@@ -132,9 +145,9 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
 
   @Transactional
   public UserDto enable(UUID id) {
-    User user = findUser(id);
+    User user = lockUser(id);
     user.getSecurity().setEnabled(true);
-    user.getSecurity().setVerificationToken(null);
+    user.getSecurity().cancelVerificationCode();
     return saveAndNotify(user, EmailType.ENABLED_USER);
   }
 
@@ -143,7 +156,8 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
   public UserDto disable(UUID id) {
     User user = findOtherUser(id);
     user.getSecurity().setEnabled(false);
-    user.getSecurity().setVerificationToken(null); // or the user could enable the account again
+    user.getSecurity().cancelVerificationCode(); // or the user could enable the account again
+    user.getSecurity().cancelResetCode();
     sessionService.revokeAll(id);
     return saveAndNotify(user, EmailType.DISABLED_USER);
   }
@@ -155,7 +169,8 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
     user.getSecurity().setBanned(true);
     user.getSecurity().setBanDate(TimeUtil.offsetDateTimeNow());
     user.getSecurity().setBanReason(reason);
-    user.getSecurity().setVerificationToken(null);
+    user.getSecurity().cancelVerificationCode();
+    user.getSecurity().cancelResetCode();
     sessionService.revokeAll(id);
     return saveAndNotify(user, EmailType.BANNED_USER);
   }
@@ -163,7 +178,7 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
   /** Lifts a ban by an administrator, or the automatic lockout after failed logins. */
   @Transactional
   public UserDto unban(UUID id) {
-    User user = findUser(id);
+    User user = lockUser(id);
     user.getSecurity().setBanned(false);
     user.getSecurity().setBanDate(null);
     user.getSecurity().setBanReason(null);
@@ -192,13 +207,19 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
         .orElseThrow(() -> new NotFoundException(ExceptionConstants.ERROR_NOT_FOUND, id));
   }
 
+  /** The user, which nobody else can change until the transaction ends. */
+  private User lockUser(UUID id) {
+    repository.lockSecurity(id);
+    return findUser(id);
+  }
+
   /** Nobody can disable or ban themselves. Over HTTP, the name of the login is the user's id. */
   private User findOtherUser(UUID id) {
     Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
     if (authentication != null && id.toString().equals(authentication.getName())) {
       throw new BadRequestException(ExceptionConstants.ERROR_USER_DEACTIVATE_HIMSELF);
     }
-    return findUser(id);
+    return lockUser(id);
   }
 
   private void validateUsername(UserDto dto) {

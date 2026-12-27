@@ -1,6 +1,8 @@
 package dev.barrikeit.service.filter;
 
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.Getter;
 import dev.barrikeit.service.dto.UserDto;
 import dev.barrikeit.core.service.filter.base.BaseFilterBuilder;
@@ -29,8 +31,25 @@ public class UserFilterBuilder extends BaseFilterBuilder<UserDto, UserFilter> {
     getFilters().stream()
         .filter(param -> param.getSpecification() instanceof SecurityFlagSpecification)
         .forEach(param -> param.setKey(UserFilter.SECURITY.concat(".").concat(param.getKey())));
+    mergeRoles();
     this.order = new UserOrderSpecification(getPage().getSort());
     setPage(PageRequest.of(page.getPageNumber(), page.getPageSize()));
+  }
+
+  /** All the roles are a single condition, so that a search with many is not slow. */
+  private void mergeRoles() {
+    List<SearchCriteria> params =
+        getFilters().stream()
+            .filter(param -> param.getKey().equals(UserFilter.FILTER_ROLES))
+            .toList();
+    if (!params.isEmpty()) {
+      Set<String> roles =
+          params.stream().map(param -> (String) param.getValue()).collect(Collectors.toSet());
+      getFilters().removeAll(params);
+      SearchCriteria all = params.get(0);
+      all.setSpecification(RoleFilterSpecification.builder().roles(roles).build());
+      getFilters().add(all);
+    }
   }
 
   @Override
@@ -42,9 +61,6 @@ public class UserFilterBuilder extends BaseFilterBuilder<UserDto, UserFilter> {
             case UserFilter.FILTER_USERNAME -> param.setValue(param.getValue());
             case UserFilter.FILTER_ENABLED, UserFilter.FILTER_BANNED ->
                 param.setSpecification(securityFlag(param));
-            case UserFilter.FILTER_ROLES ->
-                param.setSpecification(
-                    RoleFilterSpecification.builder().role((String) param.getValue()).build());
             default -> {}
           }
         });

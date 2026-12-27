@@ -17,4 +17,6 @@ public class ExceptionConstants {
   public static final String ERROR_USER_DEACTIVATE_HIMSELF = "exception.user.own-account";
   public static final String ERROR_USER_INVALID_CODE = "exception.user.invalid-code";
   public static final String ERROR_USER_PASSWORD_TOO_LONG = "exception.user.password-too-long";
+  public static final String ERROR_USER_WRONG_PASSWORD = "exception.user.wrong-password";
+  public static final String ERROR_USER_SAME_PASSWORD = "exception.user.same-password";
 }

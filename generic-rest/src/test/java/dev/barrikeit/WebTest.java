@@ -119,7 +119,7 @@ class WebTest {
         "/users?search=nonsense|A parameter of|Un parámetro de"
       })
   void errorsInBothLanguages(String path, String english, String spanish) throws Exception {
-    String token = token("USR");
+    String token = token("ADM");
     String and = path.contains("?") ? "&" : "?";
     assertThat(get(API + path + and + "language=en", token).body()).contains(english);
     assertThat(get(API + path + and + "language=es", token).body()).contains(spanish);

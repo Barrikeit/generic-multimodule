@@ -18,14 +18,17 @@ Build everything from the root with `mvn clean verify`. The database is describe
   `generic-ws`.
 - **Logins:** the access token lasts 10 minutes (24 hours in `dev`) and the refresh token 7 days. With
   5 open sessions, a new login ends the oldest.
-- **Rate limit:** login, registration, verification and refresh share 5 requests a minute for each client
-  address; any more get 429. Behind a reverse proxy, set its address in `TRUSTED_PROXIES`, or all of its
-  users share them. The settings are in `application-security.yaml`.
+- **Rate limit:** login, registration, verification, refresh and the requests about passwords and codes
+  share 5 requests a minute for each client address; any more get 429. Behind a reverse proxy, set its
+  address in `TRUSTED_PROXIES`, or all of its users share them. The settings are in
+  `application-security.yaml`.
 - **SQL:** not logged. To see it in `dev`, set `show_sql` to `true` in `application-dev.yaml`.
 - **`MAIL_HOST`:** set it, with the other `MAIL_*` variables of `application-mail.yaml`, to send real
   email. If the mail server fails, the application only logs it. Two emails are sent at a time and 100 can
   wait: any more are lost, and logged as failed. When the application stops, it gives the ones left 3
   seconds.
+- **Updating:** start `generic-rest` first, because it updates the database. `generic-ws` does not start
+  without the new columns.
 
 ## Accounts
 
@@ -44,9 +47,34 @@ curl -X POST http://localhost:9891/generic-rest/api/v1/auth/login \
 **Registration:** `POST /api/v1/auth/register` creates a disabled account with the role `USR` and sends an
 email with a code of 8 letters and numbers. The user types it, and the project's frontend verifies the
 account with `PUT /api/v1/auth/verify?t=<code>`; only then can the user log in. Lower case, spaces and
-hyphens are accepted. Each code works once, and disabling, banning or enabling the account cancels it.
+hyphens are accepted. Each code works once, for 24 hours (`accounts.verification-code-validity`, in
+`application.yaml`), and disabling, banning or enabling the account cancels it.
 The response of the registration returns the code too, so that the template works without a mail server.
 A real project must stop returning it: otherwise verifying proves nothing about the address.
+
+`POST /api/v1/auth/verify/resend` with `{"email": "..."}` sends a new code, which replaces the old one. The
+answer is always the same and does not say whether the account exists or is waiting for a code. At most
+one of these emails a minute is sent to each account, not counting the one of the registration.
+Registration codes from before the migration `V1_5__account_codes.sql` no longer work: their users can ask
+for another one like this.
+
+**Reading users:** the role `ADM` can read and search all of them. Everyone else can only read their own
+account, with `GET /api/v1/users/me` or by its name or id: anything else is a 403, whether it exists or not.
+
+**Passwords:** a new one ends all the sessions of the user, who has to log in again.
+
+| Request | Effect |
+|---|---|
+| `PUT /api/v1/users/me/password` with `{"currentPassword": "...", "newPassword": "..."}` | Changes one's own password |
+| `POST /api/v1/auth/password/forgot` with `{"email": "..."}` | Sends an email with a code to reset the password |
+| `PUT /api/v1/auth/password/reset` with `{"code": "...", "newPassword": "..."}` | Changes the password with that code |
+
+The code to reset a password works once, for 15 minutes (`accounts.reset-code-validity`). Changing the
+password, disabling or banning the account, and the lockout after failed logins cancel it, and a disabled
+or banned account can't get one. The answer of `forgot` is always the same and says none of this; at most
+one of these emails a minute is sent to each account. Without a mail server (`mail.host`), neither `forgot`
+nor `resend` sends anything: they only log a warning. The emails with codes are in the language of the
+request.
 
 Usernames and emails are unique ignoring case: the migration `V1_4__users_unique_ignoring_case.sql` creates
 an index for each. If a database that already has users contains some that differ only in case, that
@@ -74,6 +102,10 @@ sessions at once, and their sockets in `generic-ws` within 30 seconds. Any other
 must call `UserSessionService.revokeAll` too. The lockout after more than 10 failed logins keeps the
 sessions: otherwise, anyone who guesses passwords could log the real user out. Failed logins do not change
 the date or the reason of a ban.
+
+**Changing accounts in new code:** call `UserRepository.lockSecurity(id)` at the start of the transaction,
+before reading the user, and decide on what is read afterwards, as `UserCrudService` does. Otherwise a ban
+made at the same time can be lost.
 
 ## Languages
 

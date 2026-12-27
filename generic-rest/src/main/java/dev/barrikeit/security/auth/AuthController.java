@@ -6,6 +6,9 @@ import dev.barrikeit.core.security.rest.dto.JwtDto;
 import dev.barrikeit.core.security.rest.dto.LoginDto;
 import dev.barrikeit.core.security.rest.dto.RegisterDto;
 import dev.barrikeit.core.security.util.JwtConstants;
+import dev.barrikeit.service.AccountService;
+import dev.barrikeit.service.dto.EmailDto;
+import dev.barrikeit.service.dto.ResetPasswordDto;
 import dev.barrikeit.util.constants.ExceptionConstants;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -22,10 +25,13 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController implements AuthApi {
 
   private final AuthService authService;
+  private final AccountService accountService;
   private final MessageSourceAccessor texts;
 
-  public AuthController(AuthService authService, MessageSourceAccessor texts) {
+  public AuthController(
+      AuthService authService, AccountService accountService, MessageSourceAccessor texts) {
     this.authService = authService;
+    this.accountService = accountService;
     this.texts = texts;
   }
 
@@ -40,6 +46,27 @@ public class AuthController implements AuthApi {
   public Response<Void> verify(@RequestParam(name = "t", defaultValue = "") String code) {
     authService.verify(code);
     return Response.noContent(texts.getMessage("auth.verified"));
+  }
+
+  @PostMapping("/verify/resend")
+  @Override
+  public Response<Void> resendVerificationCode(@RequestBody @Valid EmailDto emailDto) {
+    accountService.resendVerificationCode(emailDto.getEmail());
+    return Response.noContent(texts.getMessage("auth.verification-code-sent"));
+  }
+
+  @PostMapping("/password/forgot")
+  @Override
+  public Response<Void> forgotPassword(@RequestBody @Valid EmailDto emailDto) {
+    accountService.sendResetCode(emailDto.getEmail());
+    return Response.noContent(texts.getMessage("auth.reset-code-sent"));
+  }
+
+  @PutMapping("/password/reset")
+  @Override
+  public Response<Void> resetPassword(@RequestBody @Valid ResetPasswordDto resetPasswordDto) {
+    accountService.resetPassword(resetPasswordDto.getCode(), resetPasswordDto.getNewPassword());
+    return Response.noContent(texts.getMessage("auth.password-changed"));
   }
 
   @PostMapping("/login")

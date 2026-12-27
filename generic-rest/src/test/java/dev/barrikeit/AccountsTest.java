@@ -91,11 +91,12 @@ class AccountsTest {
     String ana = login("ana");
     assertThat(verify(token).statusCode()).isEqualTo(404);
 
-    // Another user's data never include the token
+    // The data of a user never include the token, not even for an administrator
     register("bob");
-    String bob = send("GET", "/users/bob", ana, null).body();
+    assertThat(send("GET", "/users/bob", ana, null).statusCode()).isEqualTo(403);
+    String bob = send("GET", "/users/bob", admin, null).body();
     assertThat(bob).contains("USR", "security").doesNotContain("verificationToken");
-    assertThat(send("GET", "/users?page=0", ana, null).body())
+    assertThat(send("GET", "/users?page=0", admin, null).body())
         .contains("bob")
         .doesNotContain("verificationToken");
   }
@@ -219,8 +220,8 @@ class AccountsTest {
             .as(code)
             .contains(
                 language.equals("en")
-                    ? "The code is not valid or has already been used"
-                    : "El código no es válido o ya se ha usado");
+                    ? "The code is not valid, has expired or has already been used"
+                    : "El código no es válido, ha caducado o ya se ha usado");
         if (code.length() > 6) assertThat(answer.body()).doesNotContain(code);
       }
     }

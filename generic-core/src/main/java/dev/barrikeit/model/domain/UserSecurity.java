@@ -40,6 +40,30 @@ public class UserSecurity extends GenericMappedEntity<UUID, User> {
   @Column(name = EntityConstants.VERIFICATION_TOKEN, length = 20)
   private String verificationToken;
 
+  @Column(
+      name = EntityConstants.VERIFICATION_EXPIRES_AT,
+      columnDefinition = EntityConstants.DATE_COLUMN_DEFINITION)
+  private OffsetDateTime verificationExpiresAt;
+
+  @Column(
+      name = EntityConstants.VERIFICATION_RESENT_AT,
+      columnDefinition = EntityConstants.DATE_COLUMN_DEFINITION)
+  private OffsetDateTime verificationResentAt;
+
+  /** The SHA-256 of the code. */
+  @Column(name = EntityConstants.RESET_CODE, length = 64, unique = true)
+  private String resetCode;
+
+  @Column(
+      name = EntityConstants.RESET_CODE_EXPIRES_AT,
+      columnDefinition = EntityConstants.DATE_COLUMN_DEFINITION)
+  private OffsetDateTime resetCodeExpiresAt;
+
+  @Column(
+      name = EntityConstants.RESET_CODE_SENT_AT,
+      columnDefinition = EntityConstants.DATE_COLUMN_DEFINITION)
+  private OffsetDateTime resetCodeSentAt;
+
   @NotNull
   @Column(name = EntityConstants.ENABLED, nullable = false)
   private boolean enabled = false;
@@ -64,6 +88,16 @@ public class UserSecurity extends GenericMappedEntity<UUID, User> {
 
   @Column(name = EntityConstants.BAN_REASON)
   private String banReason;
+
+  public void cancelVerificationCode() {
+    verificationToken = null;
+    verificationExpiresAt = null;
+  }
+
+  public void cancelResetCode() {
+    resetCode = null;
+    resetCodeExpiresAt = null;
+  }
 
   @Override
   public String toString() {

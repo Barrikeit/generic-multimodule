@@ -5,6 +5,8 @@ import dev.barrikeit.core.security.rest.dto.JwtDto;
 import dev.barrikeit.core.security.rest.dto.LoginDto;
 import dev.barrikeit.core.security.rest.dto.RegisterDto;
 import dev.barrikeit.core.security.util.JwtConstants;
+import dev.barrikeit.service.dto.EmailDto;
+import dev.barrikeit.service.dto.ResetPasswordDto;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import io.swagger.v3.oas.annotations.Operation;
@@ -29,16 +31,50 @@ public interface AuthApi {
   Response<String> register(@RequestBody @Valid RegisterDto registerDto);
 
   @Operation(summary = "Verify an account with the code of its registration email",
-      description = "The code has 8 letters and numbers and works once. Lower case, spaces and hyphens are accepted.")
+      description = "The code has 8 letters and numbers and works once, within 24 hours by default. Lower case, spaces and hyphens are accepted.")
   @ApiResponses({
       @ApiResponse(responseCode = "200", description = "Verified successfully"),
-      @ApiResponse(responseCode = "404", description = "The code is not valid or has already been used"),
+      @ApiResponse(responseCode = "404", description = "The code is not valid, has expired or has already been used"),
       @ApiResponse(responseCode = "429", description = "Too many requests from the same address")
   })
   @PutMapping("/verify")
   Response<Void> verify(
       @Parameter(description = "Code of the registration email", required = true, example = "K7MPX4RT")
       @RequestParam(name = "t", defaultValue = "") String code);
+
+  @Operation(summary = "Ask for another verification code by email",
+      description = "The new code replaces the old one. The answer is always the same, and does not say whether the"
+          + " account exists or is waiting for a code. At most one email a minute for each account.")
+  @ApiResponses({
+      @ApiResponse(responseCode = "200", description = "Request received"),
+      @ApiResponse(responseCode = "400", description = "This is not an email address"),
+      @ApiResponse(responseCode = "429", description = "Too many requests from the same address")
+  })
+  @PostMapping("/verify/resend")
+  Response<Void> resendVerificationCode(@RequestBody @Valid EmailDto emailDto);
+
+  @Operation(summary = "Ask for a code by email to reset a forgotten password",
+      description = "The code lasts 15 minutes by default, and replaces the one before. The answer is always the same,"
+          + " and does not say whether the account exists. At most one email a minute for each account.")
+  @ApiResponses({
+      @ApiResponse(responseCode = "200", description = "Request received"),
+      @ApiResponse(responseCode = "400", description = "This is not an email address"),
+      @ApiResponse(responseCode = "429", description = "Too many requests from the same address")
+  })
+  @PostMapping("/password/forgot")
+  Response<Void> forgotPassword(@RequestBody @Valid EmailDto emailDto);
+
+  @Operation(summary = "Reset a forgotten password with the code of the email",
+      description = "The code has 8 letters and numbers and works once. Lower case, spaces and hyphens are accepted."
+          + " Ends all the sessions of the user.")
+  @ApiResponses({
+      @ApiResponse(responseCode = "200", description = "Password changed"),
+      @ApiResponse(responseCode = "400", description = "The new password is not acceptable. The code still works"),
+      @ApiResponse(responseCode = "404", description = "The code is not valid, has expired or has already been used"),
+      @ApiResponse(responseCode = "429", description = "Too many requests from the same address")
+  })
+  @PutMapping("/password/reset")
+  Response<Void> resetPassword(@RequestBody @Valid ResetPasswordDto resetPasswordDto);
 
   @Operation(summary = "Login and obtain JWT tokens")
   @ApiResponses({

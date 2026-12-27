@@ -4,10 +4,12 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.barrikeit.config.ApplicationProperties;
+import dev.barrikeit.config.WebMvcConfiguration;
 import dev.barrikeit.service.EmailService;
 import dev.barrikeit.service.dto.UserDto;
-import dev.barrikeit.service.dto.UserSecurityDto;
 import dev.barrikeit.util.enums.EmailType;
+import java.time.Duration;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
@@ -15,6 +17,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 
@@ -22,6 +25,7 @@ class EmailServiceTest {
 
   @Test
   void theRegistrationEmailHasTheCodeOnItsOwnLineAndNoLink() throws Exception {
+    LocaleContextHolder.setLocale(Locale.ENGLISH);
     BlockingQueue<String> sent = new LinkedBlockingQueue<>();
     JavaMailSenderImpl server =
         new JavaMailSenderImpl() {
@@ -31,18 +35,17 @@ class EmailServiceTest {
           }
         };
     ApplicationProperties.MailProperties properties = new ApplicationProperties.MailProperties();
-    EmailService emails = new EmailService(server, properties);
+    EmailService emails = new EmailService(server, properties, WebMvcConfiguration.messageSource());
     UserDto user =
         UserDto.builder()
             .id(UUID.randomUUID())
             .username("ana")
-            .security(UserSecurityDto.builder().verificationToken("K7MPX4RT").build())
             .build();
 
-    emails.sendEmail(user, EmailType.REGISTER_USER);
+    emails.sendCode(user, EmailType.REGISTER_USER, "K7MPX4RT", Duration.ofHours(24));
     String text = sent.poll(10, SECONDS);
     assertThat(text.lines()).contains("K7MPX4RT");
-    assertThat(text).contains("enter this code").doesNotContain("http", "/", "null");
+    assertThat(text).contains("enter this code", "24 hours").doesNotContain("http", "/", "null");
   }
 
   /** With a mail server that does not answer: two emails being sent, 100 waiting and the rest lost. */
@@ -65,7 +68,8 @@ class EmailServiceTest {
             sent.release();
           }
         };
-    EmailService emails = new EmailService(server, new ApplicationProperties.MailProperties());
+    EmailService emails = new EmailService(
+            server, new ApplicationProperties.MailProperties(), WebMvcConfiguration.messageSource());
     UserDto user = UserDto.builder().id(UUID.randomUUID()).email("ana@example.com").build();
 
     for (int i = 0; i < 2; i++) emails.sendEmail(user, EmailType.UPDATED_USER);

@@ -18,6 +18,7 @@ public class MailConfiguration {
     JavaMailSenderImpl sender = new JavaMailSenderImpl();
     sender.setHost(props.getHost());
     sender.setPort(props.getPort());
+    sender.setDefaultEncoding("UTF-8");
     sender.setUsername(props.getUser());
     sender.setPassword(props.getPass());
 

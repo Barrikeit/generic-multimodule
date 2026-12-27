@@ -16,6 +16,10 @@ server:
       force: true
       force-response: true
 
+accounts:
+  reset-code-validity: 15m # of the code to reset a forgotten password
+  verification-code-validity: 24h # of the code of the registration email
+
 spring:
   application.name: ${app.name:generic-boot}
   profiles:
