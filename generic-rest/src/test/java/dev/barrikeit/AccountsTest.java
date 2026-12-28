@@ -6,8 +6,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.barrikeit.core.security.service.UserSessionService;
 import dev.barrikeit.model.domain.Role;
 import dev.barrikeit.model.domain.User;
@@ -33,6 +31,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /** Registering, verifying and blocking users, over HTTP. */
 @SpringBootTest(
@@ -119,7 +119,7 @@ class AccountsTest {
     assertThat(tryLogin("mal").statusCode()).isEqualTo(401);
     assertThat(verify("MNEMNEMN").statusCode()).isEqualTo(404);
     JsonNode user = JSON.readTree(send("GET", "/users/mal", admin, null).body()).at("/content");
-    assertThat(user.at("/roles").findValuesAsText("code")).containsExactly("USR");
+    assertThat(user.at("/roles").findValuesAsString("code")).containsExactly("USR");
     assertThat(user.at("/id").asText()).isNotEqualTo(id("root"));
   }
 
@@ -209,6 +209,12 @@ class AccountsTest {
     login("ana");
   }
 
+  /** Tomcat refuses it, and the application never sees the code. */
+  @Test
+  void aCodeThatIsNotWellEncodedIsABadRequest() throws Exception {
+    assertThat(verify("%FF").statusCode()).isEqualTo(400);
+  }
+
   @Test
   void aCodeThatDoesNotWorkGivesTheSameErrorWhateverItIs() throws Exception {
     String used = register("ana");
@@ -217,7 +223,7 @@ class AccountsTest {
     String wrong = used.equals("AAAABBBB") ? "BBBBAAAA" : "AAAABBBB";
     for (String code :
         new String[] {used, wrong, "", "%20", "%00", "AAAA%00BBBB", "AAAABBB", "AAAABBBB2", "AAAABBB0",
-            "%25", "%FF", "%3Cb%3E", "A".repeat(5000)}) {
+            "%25", "%3Cb%3E", "A".repeat(5000)}) {
       for (String language : new String[] {"en", "es"}) {
         var answer = sendTo(api("/auth/verify?t=" + code), "PUT", null, null, language);
         assertThat(answer.statusCode()).as(code).isEqualTo(404);

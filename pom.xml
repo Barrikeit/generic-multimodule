@@ -26,14 +26,10 @@
         <banner.version>${app.version}</banner.version>
         <banner.build>${app.build}</banner.build>
 
-        <spring-boot.version>3.5.16</spring-boot.version>
-        <!-- Security fixes newer than the versions of Spring Boot 3.5.16. Remove both properties, and their entries in
-             dependencyManagement, with the move to Spring Boot 4.2 -->
-        <tomcat.version>10.1.63</tomcat.version>
-        <jackson-bom.version>2.21.7</jackson-bom.version>
-        <spring-doc.version>2.8.6</spring-doc.version>
+        <spring-boot.version>4.2.1</spring-boot.version>
+        <spring-doc.version>3.3.1</spring-doc.version>
         <jwt.version>0.13.0</jwt.version>
-        <core.version>2.3.0</core.version>
+        <core.version>3.0.0</core.version>
 
         <mapstruct.version>1.6.3</mapstruct.version>
         <lombok-mapstruct-binding.version>0.2.0</lombok-mapstruct-binding.version>
@@ -45,7 +41,7 @@
         <jackcess.version>4.0.10</jackcess.version>
         <pdfbox.version>3.0.7</pdfbox.version>
 
-        <maven-compiler-plugin.version>3.15.0</maven-compiler-plugin.version>
+        <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
         <maven-war-plugin.version>3.5.1</maven-war-plugin.version>
         <maven-build-metadata-plugin.version>1.0.0</maven-build-metadata-plugin.version>
         <spring-banner-plugin.version>1.6.0</spring-banner-plugin.version>
@@ -62,29 +58,6 @@
 
     <dependencyManagement>
         <dependencies>
-            <!-- Before spring-boot-dependencies: the first BOM to name a version wins -->
-            <dependency>
-                <groupId>com.fasterxml.jackson</groupId>
-                <artifactId>jackson-bom</artifactId>
-                <version>${jackson-bom.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
-            <dependency>
-                <groupId>org.apache.tomcat.embed</groupId>
-                <artifactId>tomcat-embed-core</artifactId>
-                <version>${tomcat.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.apache.tomcat.embed</groupId>
-                <artifactId>tomcat-embed-el</artifactId>
-                <version>${tomcat.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.apache.tomcat.embed</groupId>
-                <artifactId>tomcat-embed-websocket</artifactId>
-                <version>${tomcat.version}</version>
-            </dependency>
             <dependency>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-dependencies</artifactId>

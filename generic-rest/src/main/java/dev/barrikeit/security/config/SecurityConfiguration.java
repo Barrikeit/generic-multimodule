@@ -126,7 +126,7 @@ public class SecurityConfiguration {
 
   /** An administrator, or the account of the user. The name of the login is the user's id. */
   private AuthorizationDecision ownAccount(
-      Supplier<Authentication> login, RequestAuthorizationContext context) {
+      Supplier<? extends Authentication> login, RequestAuthorizationContext context) {
     Authentication user = login.get();
     if (user.getAuthorities().stream().anyMatch(role -> "ADM".equals(role.getAuthority()))) {
       return new AuthorizationDecision(true);

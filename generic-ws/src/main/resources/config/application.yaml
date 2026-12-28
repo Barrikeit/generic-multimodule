@@ -10,14 +10,21 @@ server:
   servlet:
     context-path: /
     api-path: /api/v1
-    encoding:
-      charset: UTF-8
-      enabled: true
-      force: true
-      force-response: true
 
 spring:
   application.name: ${app.name:generic-ws}
+  servlet:
+    encoding:
+      charset: UTF-8
+      force: true
+      force-response: true
+  # The STOMP messages, as with Spring Boot 3. The JSON over HTTP is that of WebMvcConfiguration
+  jackson:
+    use-jackson2-defaults: true
+    mapper:
+      detect-parameter-names: true
+    visibility:
+      creator: any
   profiles:
     default: dev
   config:

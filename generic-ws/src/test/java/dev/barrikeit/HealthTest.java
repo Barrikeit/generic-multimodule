@@ -86,6 +86,27 @@ class HealthTest {
     assertThat(get(path, token()).statusCode()).isEqualTo(401);
   }
 
+  /** What the clients received with Spring Boot 3. */
+  @Test
+  void theAnswersKeepTheirOrderAndTheirNumericDates() throws Exception {
+    assertThat(get("/api/v1/version", null).body())
+        .matches(
+            "\\{\"status\":\"OK\",\"content\":\\{\"name\":\"[^}]*\\},"
+                + "\"timestamp\":\\d+\\.\\d{9},\"requestId\":\"[^\"]+\"\\}");
+  }
+
+  /** With Tomcat 11, whoever read the first parameter got an exception, and it was a 500. */
+  @ParameterizedTest
+  @ValueSource(strings = {"/actuator/health", "/api/v1/version", "/api/v1/version/nothing"})
+  void aBadlyEncodedParameterIsABadRequest(String path) throws Exception {
+    for (String query : List.of("?x=%FF", "?&&=&")) {
+      HttpResponse<String> response = get(path + query, null);
+      assertThat(response.statusCode()).as(query).isEqualTo(400);
+      assertThat(response.body()).contains("\"type\":\"urn:error:bad-request\"");
+    }
+    assertThat(get("/nothing?x=%FF", null).statusCode()).isEqualTo(401);
+  }
+
   private HttpResponse<String> get(String path, String token) throws Exception {
     var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
     if (token != null) request.header("Authorization", "Bearer " + token);

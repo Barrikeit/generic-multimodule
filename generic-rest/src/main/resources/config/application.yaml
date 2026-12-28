@@ -10,11 +10,6 @@ server:
   servlet:
     context-path: /
     api-path: /api/v1
-    encoding:
-      charset: UTF-8
-      enabled: true
-      force: true
-      force-response: true
 
 accounts:
   reset-code-validity: 15m # of the code to reset a forgotten password
@@ -22,6 +17,11 @@ accounts:
 
 spring:
   application.name: ${app.name:generic-boot}
+  servlet:
+    encoding:
+      charset: UTF-8
+      force: true
+      force-response: true
   profiles:
     default: dev
   config:
@@ -50,7 +50,7 @@ management:
       show-details: when-authorized
       roles: ADM
     metrics:
-      enabled: true
+      access: read-only
   info:
     env:
       enabled: true

@@ -1,5 +1,6 @@
 package dev.barrikeit.config;
 
+import dev.barrikeit.core.web.JsonHttpMessageConverter;
 import dev.barrikeit.core.web.RequestLocaleResolver;
 import java.util.List;
 import java.util.Locale;
@@ -15,7 +16,6 @@ import org.springframework.format.datetime.standard.DateTimeFormatterRegistrar;
 import org.springframework.http.converter.ByteArrayHttpMessageConverter;
 import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.http.converter.StringHttpMessageConverter;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.servlet.config.annotation.DelegatingWebMvcConfiguration;
@@ -45,12 +45,14 @@ public class WebMvcConfiguration extends DelegatingWebMvcConfiguration {
    * Not all of Spring's own, which would also read and write YAML. The order matters: the JSON one
    * accepts everything, and would send the API docs, which are bytes, as a base64 string.
    */
+  // The method that replaces it always adds the other converters of Spring
+  @SuppressWarnings("removal")
   @Override
   protected void configureMessageConverters(List<HttpMessageConverter<?>> converters) {
     super.configureMessageConverters(converters);
     converters.add(new ByteArrayHttpMessageConverter());
     converters.add(new StringHttpMessageConverter());
-    converters.add(new MappingJackson2HttpMessageConverter());
+    converters.add(new JsonHttpMessageConverter());
   }
 
   /** LocaleConfiguration */

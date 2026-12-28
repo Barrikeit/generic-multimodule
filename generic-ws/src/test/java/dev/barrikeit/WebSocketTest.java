@@ -102,6 +102,16 @@ class WebSocketTest {
     assertThat(ana.next()).isEqualTo("CLOSED 4401 SESSION_REVOKED");
   }
 
+  /** The same JSON as with Spring Boot 3: the order, and what comes after it is ignored. */
+  @Test
+  void theMessagesKeepTheirJson() throws Exception {
+    StompSocket ana = connect(token());
+    ana.send("SUBSCRIBE", "", "id:1", "destination:/topic/hello");
+    assertThat(ana.next(300)).isNull(); // nothing refused
+    ana.send("SEND", "{\"name\":\"you\",\"other\":1} more", "destination:/app/hello");
+    assertThat(ana.next()).contains("{\"sender\":\"ana\",\"content\":\"Hello you\"}");
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"CONNECT", "STOMP"})
   void aRevokedTokenCannotConnect(String command) throws Exception {

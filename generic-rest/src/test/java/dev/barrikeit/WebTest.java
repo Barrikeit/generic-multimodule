@@ -3,8 +3,6 @@ package dev.barrikeit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doThrow;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.barrikeit.core.security.data.entity.BasicUserDetails;
 import dev.barrikeit.core.security.service.UserSessionService;
 import dev.barrikeit.core.security.util.JwtUtil;
@@ -30,6 +28,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /** Languages, addresses, API docs and health check, over HTTP and on a server in Spanish. */
 @SpringBootTest(
@@ -205,6 +205,33 @@ class WebTest {
       assertThat(get(path, token("ADM")).statusCode()).as(path).isEqualTo(200);
     }
     assertThat(get("/actuator/health", token("ADM")).body()).contains("components");
+  }
+
+  /** What the clients received with Spring Boot 3. */
+  @Test
+  void theAnswersKeepTheirOrderAndTheirNumericDates() throws Exception {
+    assertThat(send("GET", API + "/version", "").body())
+        .matches(
+            "\\{\"status\":\"OK\",\"content\":\\{\"name\":\"[^}]*\\},"
+                + "\"timestamp\":\\d+\\.\\d{9},\"requestId\":\"[^\"]+\"\\}");
+  }
+
+  /** With Tomcat 11, whoever read the first parameter got an exception, and it was a 500. */
+  @Test
+  void aBadlyEncodedParameterIsABadRequest() throws Exception {
+    String login = "{\"username\":\"a\",\"password\":\"b\"}";
+    for (String query : List.of("?x=%FF", "?&&=&")) {
+      for (HttpResponse<String> response :
+          List.of(
+              send("GET", "/actuator/health" + query, ""),
+              send("GET", API + "/version" + query, ""),
+              send("POST", API + "/auth/login" + query, login, HEADER),
+              get(API + "/users" + query, token("ADM")))) {
+        assertThat(response.statusCode()).as(response.uri().toString()).isEqualTo(400);
+        assertThat(response.body()).contains("\"type\":\"urn:error:bad-request\"");
+      }
+    }
+    assertThat(send("GET", API + "/users?x=%FF", "", HEADER).statusCode()).isEqualTo(401);
   }
 
   private static String policy(HttpResponse<String> response) {

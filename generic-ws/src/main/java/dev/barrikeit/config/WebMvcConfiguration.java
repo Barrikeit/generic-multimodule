@@ -1,5 +1,6 @@
 package dev.barrikeit.config;
 
+import dev.barrikeit.core.web.JsonHttpMessageConverter;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -8,7 +9,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.format.FormatterRegistry;
 import org.springframework.format.datetime.standard.DateTimeFormatterRegistrar;
 import org.springframework.http.converter.HttpMessageConverter;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.config.annotation.*;
 
@@ -27,6 +27,8 @@ public class WebMvcConfiguration implements WebMvcConfigurer {
         c -> c.isAnnotationPresent(RestController.class));
   }
 
+  // The method that replaces it always adds the other converters of Spring
+  @SuppressWarnings("removal")
   @Override
   public void configureMessageConverters(List<HttpMessageConverter<?>> converters) {
     converters.add(jsonConverter());
@@ -34,7 +36,7 @@ public class WebMvcConfiguration implements WebMvcConfigurer {
 
   @Bean
   public HttpMessageConverter<Object> jsonConverter() {
-    return new MappingJackson2HttpMessageConverter();
+    return new JsonHttpMessageConverter();
   }
 
   /** DateTimeFormatConfiguration */
