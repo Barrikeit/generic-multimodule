@@ -35,6 +35,8 @@ Build everything from the root with `mvn clean verify`. The database is describe
   seconds.
 - **Updating:** start `generic-rest` first, because it updates the database. `generic-ws` does not start
   without the new columns.
+- **Separate Tomcat:** there, the WARs use that server's Tomcat and not the one in the `pom.xml`: update
+  the server too.
 
 ## Accounts
 
