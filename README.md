@@ -78,11 +78,11 @@ account, with `GET /api/v1/users/me` or by its name or id: anything else is a 40
 | `PUT /api/v1/auth/password/reset` with `{"code": "...", "newPassword": "..."}` | Changes the password with that code |
 
 The code to reset a password works once, for 15 minutes (`accounts.reset-code-validity`). Changing the
-password, disabling or banning the account, and the lockout after failed logins cancel it, and a disabled
-or banned account can't get one. The answer of `forgot` is always the same and says none of this; at most
-one of these emails a minute is sent to each account. Without a mail server (`mail.host`), neither `forgot`
-nor `resend` sends anything: they only log a warning. The emails with codes are in the language of the
-request.
+password, and disabling or banning the account, cancel it, and a disabled or banned account can't get one.
+An account locked by failed logins can, and the new password ends that lock. The answer of `forgot` is
+always the same and says none of this; at most one of these emails a minute is sent to each account.
+Without a mail server (`mail.host`), neither `forgot` nor `resend` sends anything: they only log a warning.
+The emails with codes are in the language of the request.
 
 Usernames and emails are unique ignoring case: the migration `V1_4__users_unique_ignoring_case.sql` creates
 an index for each. If a database that already has users contains some that differ only in case, that
@@ -103,13 +103,21 @@ SELECT lower(email), array_agg(username) FROM users GROUP BY 1 HAVING count(*) >
 | `PUT /api/v1/users/id/{id}/disable` | The user can't log in |
 | `PUT /api/v1/users/id/{id}/enable` | The user can log in, verified or not |
 | `PUT /api/v1/users/id/{id}/ban`, optionally with `{"reason": "..."}` | The same as disabling, with a date and a reason of up to 255 characters |
-| `PUT /api/v1/users/id/{id}/unban` | Lifts a ban, or the lockout after failed logins |
+| `PUT /api/v1/users/id/{id}/unban` | Lifts a ban, and the lock of the failed logins |
 
 A user who is both disabled and banned needs `enable` and `unban`. Disabling and banning end the user's
 sessions at once, and their sockets in `generic-ws` within 30 seconds. Any other code that blocks users
-must call `UserSessionService.revokeAll` too. The lockout after more than 10 failed logins keeps the
-sessions: otherwise, anyone who guesses passwords could log the real user out. Failed logins do not change
-the date or the reason of a ban.
+must call `UserSessionService.revokeAll` too. Failed logins do not change a ban.
+
+**Failed logins:** 10 wrong passwords in a row (`accounts.max-failed-logins`) lock the account for 30
+minutes (`accounts.lock-duration`). Meanwhile even the right password gets the usual wrong-credentials
+error, and more failures neither count nor make it longer. `unban` or a password reset ends it sooner. It
+keeps the sessions, which can still be refreshed: otherwise, anyone who guesses passwords could log the
+real user out. It is not a ban and never lifts one. Only administrators see it, as `lockedUntil` in the
+`security` of a user, which is there only while the account is locked. Up to the migration `V1_5` the lockout
+was a ban without an end: the accounts it banned stay banned until an administrator lifts it.
+
+**Checking a session:** `POST /api/v1/auth/check` answers 401 if it is missing, expired, ended or not valid.
 
 **Changing accounts in new code:** call `UserRepository.lockSecurity(id)` at the start of the transaction,
 before reading the user, and decide on what is read afterwards, as `UserCrudService` does. Otherwise a ban

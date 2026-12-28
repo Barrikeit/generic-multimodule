@@ -2,8 +2,10 @@ package dev.barrikeit.service.dto;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import dev.barrikeit.core.data.dto.BaseDto;
 import dev.barrikeit.util.constants.UtilConstants;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import java.time.OffsetDateTime;
 import lombok.*;
@@ -27,6 +29,14 @@ public class UserSecurityDto extends BaseDto {
 
   @JsonFormat(pattern = UtilConstants.PATTERN_DATE_TIME)
   private OffsetDateTime loginDate;
+
+  @Schema(
+      description =
+          "Until when failed logins keep the account locked. Only administrators get it, and only"
+              + " while it is locked: otherwise it is not in the answer.")
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  @JsonFormat(pattern = UtilConstants.PATTERN_DATE_TIME)
+  private OffsetDateTime lockedUntil;
 
   @NotNull @Builder.Default private boolean banned = false;
 

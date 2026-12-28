@@ -98,7 +98,7 @@ public interface UserCrudApi {
       @PathVariable("id") UUID id,
       @RequestBody(required = false) @Valid BanDto ban);
 
-  @Operation(summary = "Lift a ban or the lockout after failed logins", description = "Only for ADM")
+  @Operation(summary = "Lift a ban, and the lock of too many failed logins", description = "Only for ADM")
   @ApiResponse(
       responseCode = "200",
       description = "The updated user",

@@ -1,9 +1,13 @@
 package dev.barrikeit.config;
 
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
 import java.time.Duration;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.validator.constraints.time.DurationMin;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.validation.annotation.Validated;
 
 /**
  * <b>Configuration Properties Class</b>
@@ -55,10 +59,20 @@ public class ApplicationProperties {
 
   @Getter
   @Setter
+  @Validated
   @ConfigurationProperties(prefix = "accounts", ignoreUnknownFields = false)
   public static class AccountProperties {
     private Duration resetCodeValidity = Duration.ofMinutes(15);
     private Duration verificationCodeValidity = Duration.ofHours(24);
+
+    /** The failed logins in a row that lock an account. At least 1. */
+    @Min(1)
+    private int maxFailedLogins = 10;
+
+    /** How long that lock lasts, unless an administrator or a new password ends it. At least 1s. */
+    @NotNull
+    @DurationMin(seconds = 1)
+    private Duration lockDuration = Duration.ofMinutes(30);
   }
 
   @Getter

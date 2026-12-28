@@ -1,5 +1,6 @@
 package dev.barrikeit.security.auth;
 
+import dev.barrikeit.core.exception.UnauthorizedException;
 import dev.barrikeit.core.security.config.SecurityProperties;
 import dev.barrikeit.core.security.rest.dto.JwtDto;
 import dev.barrikeit.core.security.rest.dto.LoginDto;
@@ -8,9 +9,11 @@ import dev.barrikeit.core.security.service.UserSessionService;
 import dev.barrikeit.core.security.util.JwtUtil;
 import dev.barrikeit.service.dto.RoleDto;
 import dev.barrikeit.service.dto.UserDto;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.ExpiredJwtException;
+import io.jsonwebtoken.JwtException;
 import java.util.Set;
 import java.util.UUID;
-import org.springframework.security.web.authentication.session.SessionAuthenticationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -74,19 +77,24 @@ public class AuthService extends dev.barrikeit.core.security.service.AuthService
     userDetailsService.verify(verificationCode);
   }
 
-  /** Validates that a token is an access token and its session is still active (not revoked). */
+  /**
+   * Validates that a token is an access token and its session is still active (not revoked). Any
+   * other failure, such as one of the database, is not the session's fault and is not a 401.
+   */
   public JwtDto checkSession(String accessToken) {
-    if (jwtUtil.isRefreshableToken(accessToken)) {
-      throw new SessionAuthenticationException("Sesión no válida");
+    Claims claims;
+    UUID userId;
+    try {
+      claims = jwtUtil.parseToken(accessToken);
+      userId = JwtUtil.userId(claims);
+    } catch (ExpiredJwtException e) {
+      throw new UnauthorizedException("exception.auth.token-expired");
+    } catch (JwtException | IllegalArgumentException e) {
+      throw new UnauthorizedException("exception.auth.token-invalid");
     }
-    UUID userId = jwtUtil.extractUserId(accessToken);
-    String jti = jwtUtil.extractJti(accessToken);
-    if (!sessionService.validateToken(userId, jti)) {
-      throw new SessionAuthenticationException("Sesión no válida");
+    if (JwtUtil.isRefreshToken(claims) || !sessionService.validateToken(userId, claims.getId())) {
+      throw new UnauthorizedException("exception.auth.token-invalid");
     }
-    return JwtDto.builder()
-        .token(accessToken)
-        .expireAt(jwtUtil.extractExpirationDate(accessToken))
-        .build();
+    return JwtDto.builder().token(accessToken).expireAt(claims.getExpiration()).build();
   }
 }

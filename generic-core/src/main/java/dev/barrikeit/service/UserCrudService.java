@@ -175,14 +175,14 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
     return saveAndNotify(user, EmailType.BANNED_USER);
   }
 
-  /** Lifts a ban by an administrator, or the automatic lockout after failed logins. */
+  /** Lifts a ban by an administrator, and the lock of too many failed logins. */
   @Transactional
   public UserDto unban(UUID id) {
     User user = lockUser(id);
     user.getSecurity().setBanned(false);
     user.getSecurity().setBanDate(null);
     user.getSecurity().setBanReason(null);
-    user.getSecurity().setLoginAttempts(0);
+    user.getSecurity().unlock();
     return saveAndNotify(user, EmailType.UNBANNED_USER);
   }
 

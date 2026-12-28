@@ -94,8 +94,8 @@ class SecurityRegressionTest {
         .isEqualTo(400);
     assertThat(send("POST", "/auth/check", null, "Authorization", accessToken).body())
         .contains("\"OK\"");
-    assertThat(send("POST", "/auth/check", null, "Authorization", refreshToken).body())
-        .contains("UNAUTHORIZED");
+    assertThat(send("POST", "/auth/check", null, "Authorization", refreshToken).statusCode())
+        .isEqualTo(401);
   }
 
   @Test

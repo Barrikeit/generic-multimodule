@@ -97,7 +97,7 @@ class WebTest {
     assertThat(send("POST", API + "/auth/logout" + parameter, "", headers).body())
         .contains(spanish ? "Falta el token" : "The session token is missing");
     assertThat(send("POST", API + "/auth/check" + parameter, "", headers).body())
-        .contains(spanish ? "No autorizado" : "Unauthorized");
+        .contains(spanish ? "Falta el token" : "The session token is missing");
     assertThat(
             send("POST", register, "{\"username\":\"_\",\"email\":\"a\",\"password\":\"b\"}", headers)
                 .body())

@@ -1,5 +1,6 @@
 package dev.barrikeit.security.auth;
 
+import dev.barrikeit.config.ApplicationProperties;
 import dev.barrikeit.model.domain.Module;
 import dev.barrikeit.model.domain.Role;
 import dev.barrikeit.model.domain.User;
@@ -37,15 +38,18 @@ public class BasicUserDetailsService extends dev.barrikeit.core.security.service
   private final UserRepository repository;
   private final UserCrudService userCrudService;
   private final TransactionTemplate transactions;
+  private final ApplicationProperties.AccountProperties accountProperties;
 
   public BasicUserDetailsService(
       UserRepository repository,
       UserCrudService userCrudService,
-      TransactionTemplate transactions) {
+      TransactionTemplate transactions,
+      ApplicationProperties.AccountProperties accountProperties) {
     super(PasswordEncoderFactories.createDelegatingPasswordEncoder());
     this.repository = repository;
     this.userCrudService = userCrudService;
     this.transactions = transactions;
+    this.accountProperties = accountProperties;
   }
 
   @Override
@@ -104,7 +108,7 @@ public class BasicUserDetailsService extends dev.barrikeit.core.security.service
   private <T> Supplier<T> answer(
       User user, boolean matches, Function<BasicUserDetails, T> openSession) {
     if (!matches) {
-      checkAttempts(user.getSecurity());
+      countFailedLogin(user.getSecurity());
       return () -> {
         throw badCredentials();
       };
@@ -119,8 +123,15 @@ public class BasicUserDetailsService extends dev.barrikeit.core.security.service
         throw new UnauthorizedException("exception.auth.account-locked");
       };
     }
-    user.getSecurity().setLoginDate(TimeUtil.offsetDateTimeNow());
-    user.getSecurity().setLoginAttempts(0);
+    // After a ban, whose answer is then the same with a lock or without
+    OffsetDateTime now = TimeUtil.offsetDateTimeNow();
+    if (user.getSecurity().isLockedAt(now)) {
+      return () -> {
+        throw badCredentials(); // or whoever is guessing would know that this is the password
+      };
+    }
+    user.getSecurity().setLoginDate(now);
+    user.getSecurity().unlock();
     T session = openSession.apply(toDetails(user));
     return () -> session;
   }
@@ -195,22 +206,23 @@ public class BasicUserDetailsService extends dev.barrikeit.core.security.service
   }
 
   /**
-   * Counts a failed login. An account that is already banned keeps its ban as it is.
+   * Counts a failed login, and locks the account if there are too many in a row. Does nothing while it
+   * is locked, or anyone could keep it locked for ever, nor if an administrator has banned it.
    *
-   * <p>The automatic lockout keeps the open sessions on purpose: otherwise, anyone who guesses
-   * passwords could log the real user out. An administrator bans with {@code UserCrudService.ban},
-   * which does end them.
+   * <p>The lock leaves the sessions open and lets them be renewed, on purpose: otherwise, anyone who
+   * guesses passwords could log the real user out.
    */
-  private static void checkAttempts(UserSecurity security) {
-    if (security.isBanned()) {
+  private void countFailedLogin(UserSecurity security) {
+    OffsetDateTime now = TimeUtil.offsetDateTimeNow();
+    if (security.isBanned() || security.isLockedAt(now)) {
       return;
     }
-    if (security.getLoginAttempts() < 10) {
-      security.setLoginAttempts(security.getLoginAttempts() + 1);
-    } else {
-      security.setBanned(true);
-      security.setBanDate(TimeUtil.offsetDateTimeNow());
-      security.cancelResetCode();
+    if (security.getLockedUntil() != null) {
+      security.unlock(); // that lock has ended
+    }
+    security.setLoginAttempts(security.getLoginAttempts() + 1);
+    if (security.getLoginAttempts() >= accountProperties.getMaxFailedLogins()) {
+      security.setLockedUntil(now.plus(accountProperties.getLockDuration()));
     }
   }
 

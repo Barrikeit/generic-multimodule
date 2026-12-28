@@ -49,6 +49,7 @@ public class EntityConstants {
   public static final String ENABLED = "enabled";
   public static final String LOGIN_ATTEMPTS = "login_attempts";
   public static final String LOGIN_DATE = "login_date";
+  public static final String LOCKED_UNTIL = "locked_until";
   public static final String BANNED = "banned";
   public static final String BAN_DATE = "ban_date";
   public static final String BAN_REASON = "ban_reason";

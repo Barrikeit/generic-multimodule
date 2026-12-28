@@ -2,6 +2,7 @@ package dev.barrikeit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.charset.StandardCharsets;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.configuration.Configuration;
 import org.junit.jupiter.api.Test;
@@ -11,6 +12,7 @@ import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.io.ClassPathResource;
 
 /**
  * Without spring-boot-starter-flyway the application starts and says nothing, but creates no tables.
@@ -49,5 +51,22 @@ class FlywayTest {
     assertThat(settings.isValidateOnMigrate()).isTrue();
     assertThat(settings.isBaselineOnMigrate()).isTrue();
     assertThat(settings.getIgnoreMigrationPatterns()).hasSize(1);
+  }
+
+  /** H2 has no partial indexes, so this only reads the script. It has to be tried on PostgreSQL. */
+  @Test
+  void theLockAndTheIndexesHaveTheirMigration() throws Exception {
+    assertThat(flyway.info().all())
+        .extracting(migration -> migration.getScript())
+        .contains("V1_6__lockout_and_indexes.sql");
+    String script =
+        new ClassPathResource("db/V1_6__lockout_and_indexes.sql")
+            .getContentAsString(StandardCharsets.UTF_8)
+            .replaceAll("--.*", "")
+            .replaceAll("\\s+", " ");
+    assertThat(script)
+        .contains("ALTER TABLE user_security ADD COLUMN locked_until TIMESTAMP WITH TIME ZONE NULL;")
+        .contains("ON user_roles (id_user);")
+        .contains("ON user_security (verification_token) WHERE verification_token IS NOT NULL;");
   }
 }

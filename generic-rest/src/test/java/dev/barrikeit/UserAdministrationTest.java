@@ -192,11 +192,12 @@ class UserAdministrationTest {
   @Test
   void theLockoutAfterFailedLoginsKeepsTheSessions() {
     openSession(ana);
-    for (int i = 0; i < 11; i++) {
+    for (int i = 0; i < 10; i++) {
       Assertions.assertThatThrownBy(() -> logins.authenticate("ana", "wrong"))
           .isInstanceOf(UnauthorizedException.class);
     }
-    assertThat(users.findById(ana.getId()).orElseThrow().getSecurity().isBanned()).isTrue();
+    assertThat(security(ana).getLockedUntil()).isNotNull();
+    assertThat(security(ana).isBanned()).isFalse();
     assertThat(sessions.findUserSessions(ana.getId())).hasSize(1);
   }
 

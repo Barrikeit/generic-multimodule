@@ -66,7 +66,8 @@ public interface AuthApi {
 
   @Operation(summary = "Reset a forgotten password with the code of the email",
       description = "The code has 8 letters and numbers and works once. Lower case, spaces and hyphens are accepted."
-          + " Ends all the sessions of the user.")
+          + " Ends all the sessions of the user, and the lock of too many failed logins. It never enables or unbans"
+          + " the account.")
   @ApiResponses({
       @ApiResponse(responseCode = "200", description = "Password changed"),
       @ApiResponse(responseCode = "400", description = "The new password is not acceptable. The code still works"),
@@ -76,10 +77,14 @@ public interface AuthApi {
   @PutMapping("/password/reset")
   Response<Void> resetPassword(@RequestBody @Valid ResetPasswordDto resetPasswordDto);
 
-  @Operation(summary = "Login and obtain JWT tokens")
+  @Operation(summary = "Login and obtain JWT tokens",
+      description = "By default, 10 wrong passwords in a row lock the account for 30 minutes. Meanwhile the right one"
+          + " gets the same answer as a wrong one. The open sessions go on.")
   @ApiResponses({
       @ApiResponse(responseCode = "200", description = "Authenticated",
-          content = @Content(schema = @Schema(implementation = JwtDto.class)))
+          content = @Content(schema = @Schema(implementation = JwtDto.class))),
+      @ApiResponse(responseCode = "401", description = "Wrong username or password, or the account is disabled or banned"),
+      @ApiResponse(responseCode = "429", description = "Too many requests from the same address")
   })
   @PostMapping("/login")
   Response<JwtDto> login(@RequestBody @Valid LoginDto loginDto);
@@ -106,7 +111,7 @@ public interface AuthApi {
   @ApiResponses({
       @ApiResponse(responseCode = "200", description = "Active session",
           content = @Content(schema = @Schema(implementation = JwtDto.class))),
-      @ApiResponse(responseCode = "401", description = "Unauthorized")
+      @ApiResponse(responseCode = "401", description = "The token is missing, expired or not valid, or its session has ended")
   })
   @PostMapping("/check")
   Response<JwtDto> checkSession(HttpServletRequest request);

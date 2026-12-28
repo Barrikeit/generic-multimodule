@@ -98,7 +98,10 @@ public class AccountService {
         });
   }
 
-  /** Any code that does not work gives the same error, which does not repeat it. */
+  /**
+   * Also ends the lock of too many failed logins, but not a ban. Any code that does not work gives the
+   * same error, which does not repeat it.
+   */
   public void resetPassword(String typedCode, String newPassword) {
     checkLength(newPassword);
     String code =
@@ -116,12 +119,15 @@ public class AccountService {
                   .filter(found -> code.equals(found.getSecurity().getResetCode()))
                   .filter(found -> isPending(found.getSecurity().getResetCodeExpiresAt()))
                   .orElseThrow(AccountService::invalidCode);
-          user.getSecurity().setLoginAttempts(0);
+          user.getSecurity().unlock();
           setPassword(user, encoded);
         });
   }
 
-  /** Sends a code to reset the password, if the account is enabled and not banned. */
+  /**
+   * Sends a code to reset the password, if the account is enabled and not banned. The lock of too many
+   * failed logins does not matter: the code is one way to end it.
+   */
   public void sendResetCode(String email) {
     inBackground(
         email,

@@ -152,25 +152,37 @@ class AccountCodesTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"ban", "disable", "lockout", "expiry"})
+  @ValueSource(strings = {"ban", "disable", "expiry"})
   void aResetCodeStopsWorking(String reason) throws Exception {
     String code = resetCode();
     switch (reason) {
       case "ban" -> crud.ban(users.findByUsernameEqualsIgnoreCase("ana").orElseThrow().getId(), "x");
       case "disable" -> crud.disable(users.findByUsernameEqualsIgnoreCase("ana").orElseThrow().getId());
-      case "lockout" -> {
-        for (int i = 0; i < 11; i++) tryLogin("ana", "wrong");
-      }
       default -> change("ana", s -> s.setResetCodeExpiresAt(TimeUtil.offsetDateTimeNow()));
     }
     assertThat(reset(code, NEW).statusCode()).isEqualTo(404);
     assertThat(reset(null, NEW).statusCode()).isEqualTo(404);
   }
 
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aResetCodeEndsTheLock(boolean askedBefore) throws Exception {
+    String code = askedBefore ? resetCode() : null;
+    for (int i = 0; i < 10; i++) tryLogin("ana", "wrong");
+    assertThat(security("ana").getLockedUntil()).isNotNull();
+    assertThat(tryLogin("ana", PASSWORD).statusCode()).isEqualTo(401);
+    if (!askedBefore) code = resetCode();
+    assertThat(reset(code, NEW).statusCode()).isEqualTo(200);
+    assertThat(security("ana").getLockedUntil()).isNull();
+    assertThat(security("ana").getLoginAttempts()).isZero();
+    login("ana", NEW);
+  }
+
   /** The answer says nothing, so what tells them apart is the email. */
   @ParameterizedTest
   @CsvSource({
     "/auth/password/forgot, enabled, true",
+    "/auth/password/forgot, locked, true",
     "/auth/password/forgot, recent, false",
     "/auth/password/forgot, banned, false",
     "/auth/password/forgot, disabled, false",
@@ -191,6 +203,9 @@ class AccountCodesTest {
               state.equals("waiting") || state.equals("recent") && path.endsWith("resend");
           security.setEnabled(!waiting && !state.equals("disabled"));
           security.setBanned(state.equals("banned"));
+          if (state.equals("locked")) {
+            security.setLockedUntil(TimeUtil.offsetDateTimeNow().plusMinutes(30));
+          }
           // From before the codes expired
           if (waiting) security.setVerificationToken("OLDTOKEN");
           if (state.equals("recent")) {

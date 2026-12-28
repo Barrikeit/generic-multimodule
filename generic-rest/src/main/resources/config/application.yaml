@@ -14,6 +14,8 @@ server:
 accounts:
   reset-code-validity: 15m # of the code to reset a forgotten password
   verification-code-validity: 24h # of the code of the registration email
+  max-failed-logins: 10 # in a row, to lock an account
+  lock-duration: 30m # of that lock, unless an administrator or a new password ends it
 
 spring:
   application.name: ${app.name:generic-boot}

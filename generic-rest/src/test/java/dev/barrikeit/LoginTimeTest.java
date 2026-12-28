@@ -23,7 +23,7 @@ class LoginTimeTest {
   private final PasswordEncoder encoder =
       spy(PasswordEncoderFactories.createDelegatingPasswordEncoder());
   private final BasicUserDetailsService logins =
-      new BasicUserDetailsService(mock(UserRepository.class), null, null);
+      new BasicUserDetailsService(mock(UserRepository.class), null, null, null);
 
   LoginTimeTest() {
     ReflectionTestUtils.setField(logins, "passwordEncoder", encoder);

@@ -4,9 +4,13 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 
+import dev.barrikeit.core.security.config.SecurityProperties;
+import dev.barrikeit.core.security.data.entity.BasicUserDetails;
 import dev.barrikeit.core.security.service.UserSessionService;
+import dev.barrikeit.core.security.util.JwtUtil;
 import dev.barrikeit.model.domain.Role;
 import dev.barrikeit.model.domain.User;
 import dev.barrikeit.model.domain.UserSecurity;
@@ -17,8 +21,11 @@ import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,6 +35,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -61,6 +69,8 @@ class AccountsTest {
   @Autowired RoleRepository roles;
   @Autowired JdbcTemplate jdbc;
   @Autowired TransactionTemplate transaction;
+  @Autowired JwtUtil jwtUtil;
+  @Autowired SecurityProperties security;
   @MockitoSpyBean UserSessionService sessions;
 
   private String admin;
@@ -260,13 +270,161 @@ class AccountsTest {
   }
 
   @Test
-  void unbanningEndsTheLockout() throws Exception {
+  void theTenthWrongPasswordInARowLocksTheAccount() throws Exception {
     verify(register("ana"));
-    for (int i = 0; i < 11; i++) tryLogin("ana", "wrong");
-    assertThat(tryLogin("ana").statusCode()).isEqualTo(401);
-    act("unban", id("ana"), admin, null);
-    assertThat(tryLogin("ana", "wrong").statusCode()).isEqualTo(401); // not locked again
+    fail("ana", 9);
+    login("ana"); // they were not in a row
+    fail("ana", 9);
+    assertThat(security("ana").has("lockedUntil")).isFalse();
+    OffsetDateTime before = OffsetDateTime.now();
+    fail("ana", 1);
+    OffsetDateTime until = lockedUntil("ana");
+    assertThat(until).isBetween(before.plusMinutes(29), OffsetDateTime.now().plusMinutes(30));
+
+    JsonNode locked = security("ana");
+    assertThat(locked.at("/banned").asBoolean()).isFalse();
+    assertThat(locked.at("/banDate").isNull()).isTrue();
+    assertThat(locked.at("/lockedUntil").asText())
+        .matches("\\d\\d/\\d\\d/\\d{4} \\d\\d:\\d\\d:\\d\\d");
+    assertRefusedAsWrong("ana");
+    fail("ana", 12);
+    assertThat(security("ana")).as("not counted").isEqualTo(locked);
+    assertThat(lockedUntil("ana")).as("not longer").isEqualTo(until);
+  }
+
+  @Test
+  void theLockEndsByItselfAndTheCountStartsAgain() throws Exception {
+    verify(register("ana"));
+    fail("ana", 10);
+    endLock("ana");
+    fail("ana", 1);
+    assertThat(security("ana").at("/loginAttempts").asInt()).isEqualTo(1);
+    fail("ana", 8);
     login("ana");
+
+    fail("ana", 10);
+    assertRefusedAsWrong("ana");
+    endLock("ana");
+    assertThat(security("ana").has("lockedUntil")).isFalse();
+    login("ana");
+    assertThat(security("ana").at("/loginAttempts").asInt()).isZero();
+    assertThat(lockedUntil("ana")).isNull();
+  }
+
+  @Test
+  void unbanningEndsTheLock() throws Exception {
+    verify(register("ana"));
+    fail("ana", 10);
+    act("enable", id("ana"), admin, null);
+    assertRefusedAsWrong("ana"); // enabling is not unbanning
+    act("unban", id("ana"), admin, null);
+    fail("ana", 1); // not locked again
+    login("ana");
+  }
+
+  /** With the right password, the answer is that of the ban whether there is a lock or not. */
+  @Test
+  void theLockNeitherHidesNorLiftsABan() throws Exception {
+    verify(register("ana"));
+    fail("ana", 10);
+    act("ban", id("ana"), admin, reason(3));
+    for (int i = 0; i < 2; i++) {
+      assertThat(tryLogin("ana").body()).contains("The account is locked");
+      assertThat(security("ana").at("/banned").asBoolean()).isTrue();
+      endLock("ana");
+    }
+    act("unban", id("ana"), admin, null);
+    login("ana");
+  }
+
+  @Test
+  void onlyAnAdministratorSeesTheLock() throws Exception {
+    verify(register("ana"));
+    String ana = login("ana");
+    fail("ana", 10);
+    for (String own : new String[] {"/users/me", "/users/ana", "/users/id/" + id("ana")}) {
+      var answer = send("GET", own, ana, null);
+      assertThat(answer.statusCode()).as(own).isEqualTo(200);
+      assertThat(answer.body()).contains("security").doesNotContain("lockedUntil");
+    }
+    for (String path : new String[] {"/users/ana", "/users/id/" + id("ana"), "/users?search=username:ana"}) {
+      assertThat(send("GET", path, admin, null).body()).as(path).contains("lockedUntil");
+    }
+  }
+
+  @Test
+  void anOpenSessionIsRenewedDuringTheLockButNotDuringABan() throws Exception {
+    verify(register("ana"));
+    JsonNode session = JSON.readTree(tryLogin("ana").body()).at("/content");
+    fail("ana", 10);
+    assertThat(send("GET", "/users/me", session.at("/token").asText(), null).statusCode())
+        .isEqualTo(200);
+    var renewed = refresh(session);
+    assertThat(renewed.statusCode()).as(renewed.body()).isEqualTo(200);
+    session = JSON.readTree(renewed.body()).at("/content");
+    act("ban", id("ana"), admin, null);
+    assertThat(refresh(session).statusCode()).isEqualTo(401);
+  }
+
+  @Test
+  void simultaneousFailedLoginsLockTheAccountOnce() throws Exception {
+    verify(register("ana"));
+    for (int expected : new int[] {6, 10, 10}) {
+      List<CompletableFuture<Integer>> answers =
+          IntStream.range(0, 6)
+              .mapToObj(
+                  i ->
+                      CompletableFuture.supplyAsync(
+                          () -> {
+                            try {
+                              return tryLogin("ana", "wrong").statusCode();
+                            } catch (Exception e) {
+                              throw new IllegalStateException(e);
+                            }
+                          },
+                          task -> new Thread(task).start()))
+              .toList();
+      assertThat(answers).extracting(CompletableFuture::join).containsOnly(401);
+      assertThat(security("ana").at("/loginAttempts").asInt()).isEqualTo(expected);
+      assertThat(lockedUntil("ana") != null).isEqualTo(expected == 10);
+    }
+  }
+
+  @Test
+  void checkingASession() throws Exception {
+    JsonNode session = JSON.readTree(tryLogin("root").body()).at("/content");
+    String token = session.at("/token").asText();
+    var valid = send("POST", "/auth/check", token, null);
+    assertThat(valid.statusCode()).isEqualTo(200);
+    assertThat(JSON.readTree(valid.body()).at("/content/token").asText()).isEqualTo(token);
+    assertThat(JSON.readTree(valid.body()).at("/content/expireAt"))
+        .isEqualTo(session.at("/expireAt"));
+
+    assertNoSession(null, "The session token is missing");
+    assertNoSession("nonsense", "The session is not valid");
+    assertNoSession("a.b.c", "The session is not valid");
+    assertNoSession(token + "x", "The session is not valid");
+    assertNoSession(session.at("/refreshToken").asText(), "The session is not valid");
+    assertNoSession(expired(token), "The session has expired");
+    send("POST", "/auth/logout", token, null);
+    assertNoSession(token, "The session is not valid");
+  }
+
+  private void assertNoSession(String token, String detail) throws Exception {
+    var answer = send("POST", "/auth/check", token, null);
+    assertThat(answer.statusCode()).as(token).isEqualTo(401);
+    JsonNode problem = JSON.readTree(answer.body());
+    assertThat(problem.at("/type").asText()).isEqualTo("urn:error:unauthorized");
+    assertThat(problem.at("/detail").asText()).isEqualTo(detail);
+  }
+
+  @Test
+  void aFailureOfTheDatabaseIsNotAnInvalidSession() throws Exception {
+    var failure = new DataAccessResourceFailureException("test");
+    doThrow(failure).when(sessions).validateToken(any(), any()); // the filter reads it first
+    assertThat(send("POST", "/auth/check", admin, null).statusCode()).isEqualTo(500);
+    doReturn(true).doThrow(failure).when(sessions).validateToken(any(), any());
+    assertThat(send("POST", "/auth/check", admin, null).statusCode()).isEqualTo(500);
   }
 
   @Test
@@ -345,6 +503,61 @@ class AccountsTest {
   private JsonNode security(String username) throws Exception {
     return JSON.readTree(send("GET", "/users/" + username, admin, null).body())
         .at("/content/security");
+  }
+
+  /** Wrong passwords. */
+  private void fail(String username, int times) throws Exception {
+    for (int i = 0; i < times; i++) {
+      assertThat(tryLogin(username, "wrong").statusCode()).isEqualTo(401);
+    }
+  }
+
+  private void assertRefusedAsWrong(String username) throws Exception {
+    var right = tryLogin(username);
+    assertThat(right.statusCode()).isEqualTo(401);
+    assertThat(right.body()).contains("Incorrect username or password");
+    String id = "\"correlationId\":\"[^\"]*\"";
+    assertThat(right.body().replaceAll(id, ""))
+        .isEqualTo(tryLogin(username, "wrong").body().replaceAll(id, ""));
+  }
+
+  private OffsetDateTime lockedUntil(String username) {
+    return users.findByUsernameEqualsIgnoreCase(username).orElseThrow().getSecurity().getLockedUntil();
+  }
+
+  /** As if the time of the lock had passed. */
+  private void endLock(String username) {
+    transaction.executeWithoutResult(
+        status ->
+            users
+                .findByUsernameEqualsIgnoreCase(username)
+                .orElseThrow()
+                .getSecurity()
+                .setLockedUntil(OffsetDateTime.now().minusSeconds(1)));
+  }
+
+  /** The same access token, but expired. */
+  private String expired(String token) {
+    SecurityProperties settings = new SecurityProperties();
+    settings.setJwt(new SecurityProperties.JwtProperties());
+    settings.getJwt().setSecret(security.getJwt().getSecret());
+    settings.getJwt().setIssuer(security.getJwt().getIssuer());
+    settings.getJwt().setExpiration(-1);
+    BasicUserDetails user =
+        new BasicUserDetails(
+            jwtUtil.extractUserId(token), "x", "", true, false, List.of(), List.of());
+    return new JwtUtil(settings).generateAccessToken(user, jwtUtil.extractJti(token));
+  }
+
+  private HttpResponse<String> refresh(JsonNode session) throws Exception {
+    HttpRequest request =
+        HttpRequest.newBuilder(URI.create(api("/auth/refresh")))
+            .header("app-called-service", "generic-rest")
+            .header("Authorization", "Bearer " + session.at("/token").asText())
+            .header("refresh-token", session.at("/refreshToken").asText())
+            .POST(HttpRequest.BodyPublishers.noBody())
+            .build();
+    return CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
   }
 
   private static String reason(int length) {

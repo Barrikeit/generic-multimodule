@@ -15,7 +15,6 @@ import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
@@ -98,12 +97,8 @@ public class AuthController implements AuthApi {
   @PostMapping("/check")
   @Override
   public Response<JwtDto> checkSession(HttpServletRequest request) {
-    try {
-      String accessToken = extractToken(request);
-      return Response.ok(authService.checkSession(accessToken));
-    } catch (Exception e) {
-      return Response.error(HttpStatus.UNAUTHORIZED, texts.getMessage("auth.unauthorized"));
-    }
+    String accessToken = extractToken(request);
+    return Response.ok(authService.checkSession(accessToken));
   }
 
   private String extractToken(HttpServletRequest request) {
