@@ -152,7 +152,7 @@ public class SecurityConfiguration {
   public RateLimitingFilter rateLimitingFilter() {
     SecurityProperties.RateLimitProperties rl = securityProperties.getRateLimit();
     if (rl == null) {
-      return new RateLimitingFilter(false, 5, 5, 1, RATE_LIMITED);
+      rl = new SecurityProperties.RateLimitProperties();
     }
     return new RateLimitingFilter(
         rl.isEnabled(),

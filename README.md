@@ -19,7 +19,8 @@ Build everything from the root with `mvn clean verify`. The database is describe
 - **Logins:** the access token lasts 10 minutes (24 hours in `dev`) and the refresh token 7 days. With
   5 open sessions, a new login ends the oldest.
 - **Rate limit:** login, registration, verification, refresh and the requests about passwords and codes
-  share 5 requests a minute for each client address; any more get 429. Behind a reverse proxy, set its
+  share 5 requests a minute for each client address, or for each /64 network with IPv6; any more get
+  429. It is on unless `security.rate-limit.enabled` is `false`. Behind a reverse proxy, set its
   address in `TRUSTED_PROXIES`, or all of its users share them. The settings are in
   `application-security.yaml`.
 - **Logs:** in `dev` and `prod`, core's `LoggingAspect` writes when each method of the repositories, services

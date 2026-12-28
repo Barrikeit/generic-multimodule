@@ -2,9 +2,13 @@ package dev.barrikeit;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.barrikeit.core.security.service.UserSessionService;
 import dev.barrikeit.model.domain.Role;
 import dev.barrikeit.model.domain.User;
 import dev.barrikeit.model.domain.UserSecurity;
@@ -27,6 +31,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** Registering, verifying and blocking users, over HTTP. */
@@ -56,6 +61,7 @@ class AccountsTest {
   @Autowired RoleRepository roles;
   @Autowired JdbcTemplate jdbc;
   @Autowired TransactionTemplate transaction;
+  @MockitoSpyBean UserSessionService sessions;
 
   private String admin;
 
@@ -255,6 +261,22 @@ class AccountsTest {
     act("unban", id("ana"), admin, null);
     assertThat(tryLogin("ana", "wrong").statusCode()).isEqualTo(401); // not locked again
     login("ana");
+  }
+
+  @Test
+  void aSessionThatCannotBeSavedUndoesTheLogin() throws Exception {
+    verify(register("ana"));
+    String ana = login("ana");
+    tryLogin("ana", "wrong");
+    doThrow(new IllegalStateException("test"))
+        .when(sessions)
+        .createSession(any(), any(), any(), any(), any(), eq("REFRESH"));
+
+    assertThat(tryLogin("ana").statusCode()).isEqualTo(500);
+
+    assertThat(security("ana").at("/loginAttempts").asInt()).isEqualTo(1);
+    assertThat(sessions.findUserSessions(UUID.fromString(id("ana")))).hasSize(2);
+    assertThat(send("GET", "/users/me", ana, null).statusCode()).isEqualTo(200);
   }
 
   @ParameterizedTest

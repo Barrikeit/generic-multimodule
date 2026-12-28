@@ -1,7 +1,6 @@
 package dev.barrikeit.security.auth;
 
 import dev.barrikeit.core.security.config.SecurityProperties;
-import dev.barrikeit.core.security.data.entity.BasicUserDetails;
 import dev.barrikeit.core.security.rest.dto.JwtDto;
 import dev.barrikeit.core.security.rest.dto.LoginDto;
 import dev.barrikeit.core.security.rest.dto.RegisterDto;
@@ -30,7 +29,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AuthService extends dev.barrikeit.core.security.service.AuthService {
 
-  private final SecurityProperties securityProperties;
   private final BasicUserDetailsService userDetailsService;
   private final UserSessionService sessionService;
   private final JwtUtil jwtUtil;
@@ -41,7 +39,6 @@ public class AuthService extends dev.barrikeit.core.security.service.AuthService
       UserSessionService sessionService,
       JwtUtil jwtUtil) {
     super(securityProperties, userDetailsService, sessionService, jwtUtil);
-    this.securityProperties = securityProperties;
     this.userDetailsService = userDetailsService;
     this.sessionService = sessionService;
     this.jwtUtil = jwtUtil;
@@ -57,30 +54,6 @@ public class AuthService extends dev.barrikeit.core.security.service.AuthService
   @Transactional
   public JwtDto refresh(String accessToken, String refreshToken) {
     return super.refresh(accessToken, refreshToken);
-  }
-
-  /** Core only opens sessions as part of a login: this is that login, with the user already checked. */
-  private JwtDto openSession(BasicUserDetails user) {
-    var checked =
-        new dev.barrikeit.core.security.service.BasicUserDetailsService(null) {
-          @Override
-          public BasicUserDetails authenticate(String username, String rawPassword) {
-            return user;
-          }
-
-          @Override
-          protected BasicUserDetails loadDetails(String username) {
-            return user;
-          }
-
-          @Override
-          protected BasicUserDetails loadDetailsByCode(UUID userId) {
-            return user;
-          }
-        };
-    return new dev.barrikeit.core.security.service.AuthService(
-            securityProperties, checked, sessionService, jwtUtil)
-        .login(new LoginDto());
   }
 
   /** Registers a new user with the default role, returning the verification code of the email. */

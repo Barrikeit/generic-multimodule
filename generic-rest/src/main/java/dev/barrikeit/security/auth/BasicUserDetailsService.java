@@ -79,7 +79,7 @@ public class BasicUserDetailsService extends dev.barrikeit.core.security.service
       UserRepository.Credentials known =
           repository
               .findCredentialsByUsername(username)
-              .orElseThrow(BasicUserDetailsService::badCredentials);
+              .orElseThrow(() -> unknownUser(rawPassword));
       // Before locking the account: BCrypt is slow. It would also ignore what comes after byte 72
       // and accept it
       boolean matches =
@@ -123,6 +123,14 @@ public class BasicUserDetailsService extends dev.barrikeit.core.security.service
     user.getSecurity().setLoginAttempts(0);
     T session = openSession.apply(toDetails(user));
     return () -> session;
+  }
+
+  /** As slow as a wrong password. */
+  private UnauthorizedException unknownUser(String rawPassword) {
+    if (!UserCrudService.isPasswordTooLong(rawPassword)) {
+      checkUnknownUser(rawPassword);
+    }
+    return badCredentials();
   }
 
   private static UnauthorizedException badCredentials() {
