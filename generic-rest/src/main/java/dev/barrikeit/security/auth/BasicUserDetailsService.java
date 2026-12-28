@@ -9,7 +9,7 @@ import dev.barrikeit.core.security.data.entity.BasicUserDetails;
 import dev.barrikeit.service.dto.UserDto;
 import dev.barrikeit.service.UserCrudService;
 import dev.barrikeit.core.util.TimeUtil;
-import dev.barrikeit.util.VerificationCode;
+import dev.barrikeit.core.util.VerificationCode;
 import dev.barrikeit.util.constants.ExceptionConstants;
 import dev.barrikeit.core.exception.NotFoundException;
 import dev.barrikeit.core.exception.UnauthorizedException;

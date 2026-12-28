@@ -15,7 +15,7 @@ import dev.barrikeit.model.domain.UserSecurity;
 import dev.barrikeit.model.repository.RoleRepository;
 import dev.barrikeit.model.repository.UserRepository;
 import dev.barrikeit.service.UserCrudService;
-import dev.barrikeit.util.VerificationCode;
+import dev.barrikeit.core.util.VerificationCode;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;

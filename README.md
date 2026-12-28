@@ -22,6 +22,11 @@ Build everything from the root with `mvn clean verify`. The database is describe
   share 5 requests a minute for each client address; any more get 429. Behind a reverse proxy, set its
   address in `TRUSTED_PROXIES`, or all of its users share them. The settings are in
   `application-security.yaml`.
+- **Logs:** in `dev` and `prod`, core's `LoggingAspect` writes when each method of the repositories, services
+  and controllers starts and ends. When the packages of the project change, change them in
+  `ApplicationLoggingAspect` too. Core's `ServerStatusConfiguration` writes every 15 minutes that the
+  application is up and, every hour, the state of the database, the memory and the disk. To stop it, remove
+  its import in `ScheduledTasksConfiguration`. Both classes are in `config/logging` of `generic-core`.
 - **SQL:** not logged. To see it in `dev`, set `show_sql` to `true` in `application-dev.yaml`.
 - **`MAIL_HOST`:** set it, with the other `MAIL_*` variables of `application-mail.yaml`, to send real
   email. If the mail server fails, the application only logs it. Two emails are sent at a time and 100 can
@@ -112,7 +117,8 @@ made at the same time can be lost.
 `?language=es` or `?language=en` on any address sets the language of that answer. Without it,
 `Accept-Language` decides. Any other language gets English. The texts are in
 `generic-rest/src/main/resources`: `i18n/` and, for invalid fields, `ValidationMessages*.properties`. To
-add a language, add its files there and the language to `RequestLocaleResolver`. The general titles of core's
+add a language, add its files there and the language to `localeResolver`, in the `WebMvcConfiguration` of
+`generic-rest`. The class it creates, `RequestLocaleResolver`, is in core. The general titles of core's
 errors, such as `Unauthorized`, are always in English.
 
 ## API docs and health check

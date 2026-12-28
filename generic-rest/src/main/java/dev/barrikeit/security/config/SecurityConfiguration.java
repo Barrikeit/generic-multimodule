@@ -1,6 +1,8 @@
 package dev.barrikeit.security.config;
 
+import dev.barrikeit.core.security.config.CorsSupport;
 import dev.barrikeit.core.security.config.SecurityExceptionHandler;
+import dev.barrikeit.core.security.config.SecurityHeaders;
 import dev.barrikeit.core.security.config.SecurityProperties;
 import dev.barrikeit.config.ApplicationProperties;
 import dev.barrikeit.core.security.filter.AppHeaderValidatorFilter;
@@ -9,7 +11,6 @@ import dev.barrikeit.core.security.filter.RateLimitingFilter;
 import dev.barrikeit.core.security.service.UserSessionService;
 import dev.barrikeit.core.security.util.JwtUtil;
 import dev.barrikeit.model.repository.UserRepository;
-import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -24,20 +25,12 @@ import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
-import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-import org.springframework.security.web.header.HeaderWriter;
-import org.springframework.security.web.header.writers.ContentSecurityPolicyHeaderWriter;
-import org.springframework.security.web.header.writers.StaticHeadersWriter;
-import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
-import org.springframework.security.web.util.matcher.RequestMatcher;
-import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
-import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 @Slf4j
 @Configuration
@@ -77,19 +70,7 @@ public class SecurityConfiguration {
     String apiPath = serverProperties.getServlet().getApiPath();
     http.cors(cors -> cors.configurationSource(corsConfigurationSource()))
         .csrf(AbstractHttpConfigurer::disable)
-        .headers(
-            headers ->
-                headers
-                    .frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin)
-                    .addHeaderWriter(contentSecurityPolicy(apiPath))
-                    .addHeaderWriter(
-                        new StaticHeadersWriter(
-                            "Referrer-Policy", "strict-origin-when-cross-origin"))
-                    .addHeaderWriter(
-                        new StaticHeadersWriter(
-                            "Permissions-Policy", "camera=(), microphone=(), geolocation=()"))
-                    .addHeaderWriter(
-                        new StaticHeadersWriter("Cross-Origin-Opener-Policy", "same-origin")))
+        .headers(SecurityHeaders.strictExceptSwaggerUi(apiPath + "/public/swagger-ui/**"))
         .sessionManagement(
             sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .exceptionHandling(
@@ -162,33 +143,9 @@ public class SecurityConfiguration {
     }
   }
 
-  /** Swagger UI needs inline styles and images: allowed only in its own pages. */
-  private static HeaderWriter contentSecurityPolicy(String apiPath) {
-    RequestMatcher docs =
-        PathPatternRequestMatcher.withDefaults().matcher(apiPath + "/public/swagger-ui/**");
-    HeaderWriter strict = new ContentSecurityPolicyHeaderWriter("default-src 'self'");
-    HeaderWriter relaxed =
-        new ContentSecurityPolicyHeaderWriter(
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:");
-    return (request, response) ->
-        (docs.matches(request) ? relaxed : strict).writeHeaders(request, response);
-  }
-
   @Bean
   public CorsConfigurationSource corsConfigurationSource() {
-    CorsConfiguration configuration = new CorsConfiguration();
-    SecurityProperties.CorsProperties cors = securityProperties.getCors();
-
-    if (Boolean.TRUE.equals(cors.getEnabled())) {
-      configuration.setAllowedOriginPatterns(splitTrimmed(cors.getAllowed().getOrigins()));
-      configuration.setAllowedMethods(splitTrimmed(cors.getAllowed().getMethods()));
-      configuration.setAllowedHeaders(splitTrimmed(cors.getAllowed().getHeaders()));
-      configuration.setAllowCredentials(true);
-    }
-
-    UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-    source.registerCorsConfiguration(cors.getPath().getPattern(), configuration);
-    return source;
+    return CorsSupport.source(securityProperties.getCors(), true);
   }
 
   @Bean
@@ -217,12 +174,5 @@ public class SecurityConfiguration {
         serverProperties.getServlet().getApiPath(),
         securityProperties.getAppValidatorFilter(),
         List.of("/public", "/error", "/version", "/actuator/health"));
-  }
-
-  private static List<String> splitTrimmed(String csv) {
-    return Arrays.stream(csv.split(","))
-        .map(String::trim)
-        .filter(s -> !s.isEmpty())
-        .toList();
   }
 }

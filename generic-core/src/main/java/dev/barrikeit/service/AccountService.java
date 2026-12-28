@@ -10,7 +10,7 @@ import dev.barrikeit.model.domain.User;
 import dev.barrikeit.model.domain.UserSecurity;
 import dev.barrikeit.model.repository.UserRepository;
 import dev.barrikeit.service.mapper.UserMapper;
-import dev.barrikeit.util.VerificationCode;
+import dev.barrikeit.core.util.VerificationCode;
 import dev.barrikeit.util.constants.ExceptionConstants;
 import dev.barrikeit.util.enums.EmailType;
 import jakarta.annotation.PreDestroy;

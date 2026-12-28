@@ -11,7 +11,7 @@ import dev.barrikeit.core.service.base.GenericCrudService;
 import dev.barrikeit.service.dto.UserDto;
 import dev.barrikeit.service.mapper.UserMapper;
 import dev.barrikeit.core.util.TimeUtil;
-import dev.barrikeit.util.VerificationCode;
+import dev.barrikeit.core.util.VerificationCode;
 import dev.barrikeit.util.constants.ExceptionConstants;
 import dev.barrikeit.util.enums.EmailType;
 import dev.barrikeit.core.exception.BadRequestException;

@@ -18,7 +18,7 @@ import dev.barrikeit.service.UserFilterService;
 import dev.barrikeit.service.dto.RoleDto;
 import dev.barrikeit.service.dto.UserDto;
 import dev.barrikeit.service.dto.UserSecurityDto;
-import dev.barrikeit.util.VerificationCode;
+import dev.barrikeit.core.util.VerificationCode;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collections;

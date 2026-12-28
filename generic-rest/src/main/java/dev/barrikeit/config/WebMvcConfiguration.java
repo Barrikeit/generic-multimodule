@@ -1,5 +1,6 @@
 package dev.barrikeit.config;
 
+import dev.barrikeit.core.web.RequestLocaleResolver;
 import java.util.List;
 import java.util.Locale;
 import lombok.RequiredArgsConstructor;
@@ -56,7 +57,7 @@ public class WebMvcConfiguration extends DelegatingWebMvcConfiguration {
   @Bean
   @Override
   public LocaleResolver localeResolver() {
-    return new RequestLocaleResolver();
+    return new RequestLocaleResolver(Locale.ENGLISH, Locale.of("es"));
   }
 
   /** Static: Spring needs it before there is a servlet context, which the rest of the class uses. */
