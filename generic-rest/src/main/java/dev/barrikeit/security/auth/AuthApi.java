@@ -22,7 +22,9 @@ import org.springframework.web.bind.annotation.*;
 @Tag(name = "Authentication", description = "Endpoints for user authentication and session management")
 @RequestMapping("/auth")
 public interface AuthApi {
-  @Operation(summary = "Register a new user")
+  @Operation(summary = "Register a new user",
+      description = "Sends an email with a code, for /auth/verify. When nobody has used it in time, registering again"
+          + " with the same email replaces the account.")
   @ApiResponses({
       @ApiResponse(responseCode = "200", description = "Registered successfully",
           content = @Content(schema = @Schema(implementation = String.class)))
@@ -44,7 +46,8 @@ public interface AuthApi {
 
   @Operation(summary = "Ask for another verification code by email",
       description = "The new code replaces the old one. The answer is always the same, and does not say whether the"
-          + " account exists or is waiting for a code. At most one email a minute for each account.")
+          + " account exists or is waiting for a code. At most one email a minute for each account, and none for one"
+          + " registered more than 7 days ago, by default: register again instead.")
   @ApiResponses({
       @ApiResponse(responseCode = "200", description = "Request received"),
       @ApiResponse(responseCode = "400", description = "This is not an email address"),

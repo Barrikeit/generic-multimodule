@@ -75,6 +75,10 @@ As environment variables, for both applications unless it says otherwise:
 
 Then change the password of the administrator that `V1_3` creates: it is public. See "Accounts".
 
+**Before updating a database that already has users, to `V1_7` or later, make a copy of it**: 5 minutes after starting,
+`generic-rest` deletes the accounts that nobody verified in 7 days. To prevent it, start it with
+`ACCOUNTS_DELETEUNVERIFIED=false`. See "Unverified accounts", in "Accounts".
+
 ### With `java -jar`
 
 It needs Java 21. With the variables set:
@@ -134,11 +138,14 @@ If two copies start from the same folder, the second one writes in `generic-rest
 
 ### Going back to an older version
 
-The version before `V1_6` doesn't start on a database that has it: "Detected applied migration not resolved locally:
-1.6". Set `SPRING_FLYWAY_IGNORE_MIGRATION_PATTERNS` to `*:missing,*:future` and it does, but the 30-minute locks of the
-failed logins have no effect. Remove it when you update again. Make a copy of the database before each update.
-That version doesn't start with `java -jar`, only in a separate Tomcat.
+A version doesn't start on a database with later migrations: "Detected applied migration not resolved locally: 1.7". Set
+`SPRING_FLYWAY_IGNORE_MIGRATION_PATTERNS` to `*:missing,*:future` and it does. Remove it when you update again. Make a copy
+of the database before each update.
 Do it in `generic-rest`: `generic-ws` doesn't look at the version of the database.
+
+- The version before `V1_7` neither deletes nor replaces unverified accounts. The ones already deleted don't come back.
+- In the version before `V1_6`, the 30-minute locks of the failed logins have no effect either. It doesn't start with
+  `java -jar`, only in a separate Tomcat.
 
 ## Accounts
 
@@ -166,7 +173,47 @@ A real project must stop returning it: otherwise verifying proves nothing about 
 answer is always the same and does not say whether the account exists or is waiting for a code. At most
 one of these emails a minute is sent to each account, not counting the one of the registration.
 Registration codes from before the migration `V1_5__account_codes.sql` no longer work: their users can ask
-for another one like this.
+for another one like this. An account registered more than 7 days ago doesn't get another, and a code never
+lasts longer than those 7 days: the email says how long. After that, register again.
+
+**Unverified accounts: `generic-rest` deletes accounts by itself, and only a backup of the database brings
+them back.** They are the ones that nobody has ever verified and no administrator has enabled, disabled or
+banned:
+
+- Every hour, those registered more than 7 days ago, with their roles. The first time is 5 minutes after
+  `generic-rest` starts.
+- When somebody registers with the email of one whose code has expired. If the new registration fails, the
+  old account stays. Its username is free for the new one, but that of any other unverified account is taken
+  until it is deleted.
+
+**The accounts from before the migration `V1_7` are included.** So the first deletion comes 5 minutes after
+updating: make a copy of the database before. This query, in the version before too, says how many there are:
+
+```sql
+SELECT count(*) FROM generic.user_security
+WHERE NOT enabled AND NOT banned AND verification_token IS NOT NULL AND login_date IS NULL
+  AND registration_date <= now() - interval '7 days';
+```
+
+Versions from before 2026-12-27 had a rare failure: a wrong password at the very moment of verifying could
+leave the account as if it had not been verified. Those are deleted too.
+
+An account that was verified, enabled, disabled or banned stays, whatever happens to it later. So does one
+that has logged in, or that has no registration date. One that the lockout from before `V1_6` banned stays
+until its ban is lifted: if it was never verified, enable it before, or it is deleted.
+
+| Setting in the `application.yaml` of `generic-rest` | Default | |
+|---|---|---|
+| `accounts.unverified-retention` | `7d` | From the registration to the deletion. No code works after it. It can't be shorter than `accounts.verification-code-validity`, or the application doesn't start |
+| `accounts.delete-unverified` | `true` | `false` switches off the deletion every hour. An account whose code has expired is still replaced by a new registration |
+
+As environment variables they are `ACCOUNTS_UNVERIFIEDRETENTION` and `ACCOUNTS_DELETEUNVERIFIED`. A number
+without a unit is milliseconds.
+
+When it starts, `generic-rest` writes in the log whether it deletes accounts and, in every run, how many.
+What it writes in a run has the same id, where the lines of a request have their correlation id. The address
+(`directions`) of a deleted user stays. In a project whose own tables refer to `users`, an account in use
+there is not deleted: the log names its id. `generic-ws` never deletes accounts.
 
 **Reading users:** the role `ADM` can read and search all of them. Everyone else can only read their own
 account, with `GET /api/v1/users/me` or by its name or id: anything else is a 403, whether it exists or not.

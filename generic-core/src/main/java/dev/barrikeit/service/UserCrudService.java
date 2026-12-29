@@ -25,6 +25,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -38,6 +40,7 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
 
   private final RoleRepository roleRepository;
   private final UserSessionService sessionService;
+  private final UnverifiedAccountService unverifiedAccounts;
   private final ApplicationProperties.AccountProperties accountProperties;
   private final PasswordEncoder passwordEncoder =
       PasswordEncoderFactories.createDelegatingPasswordEncoder();
@@ -50,6 +53,7 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
       UserMapper mapper,
       RoleRepository roleRepository,
       UserSessionService sessionService,
+      UnverifiedAccountService unverifiedAccounts,
       ApplicationProperties.AccountProperties accountProperties,
       Optional<EmailService> emailService) {
     super(repository, mapper);
@@ -57,6 +61,7 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
     this.mapper = mapper;
     this.roleRepository = roleRepository;
     this.sessionService = sessionService;
+    this.unverifiedAccounts = unverifiedAccounts;
     this.accountProperties = accountProperties;
     this.emailService = emailService;
   }
@@ -82,14 +87,15 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
 
   /**
    * Registers a user, disabled until its verification code is used. The code is in the returned
-   * DTO, but never in its JSON.
+   * DTO, but never in its JSON. An account with the same email that nobody verified in time is
+   * deleted, and stays if this fails.
    */
   @Override
   @Transactional
   public UserDto save(UserDto dto) {
-    validateUsername(dto);
+    Optional<UUID> replaced = unverifiedAccounts.deleteIfCodeExpired(dto.getEmail());
+    rejectTaken(dto);
     User user = new User();
-    validateEmail(dto, user);
     if (isPasswordTooLong(dto.getPassword())) {
       throw new BadRequestException(ExceptionConstants.ERROR_USER_PASSWORD_TOO_LONG);
     }
@@ -99,31 +105,62 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
 
     UserSecurity security = new UserSecurity();
     security.setRegistrationDate(TimeUtil.offsetDateTimeNow());
-    setNewVerificationCode(security);
+    Duration validity = accountProperties.getVerificationCodeValidity();
+    setNewVerificationCode(security, validity);
     security.setOwner(user);
     user.setSecurity(security);
 
     // flush: a value that the entity does not accept is then a 400, and no email is sent
     UserDto registeredUserDto = mapper.toDto(repository.saveAndFlush(user));
+    replaced.ifPresent(
+        old ->
+            log.info(
+                "User {} replaces the unverified account {}", registeredUserDto.getId(), old));
     emailService.ifPresent(
         es ->
             es.sendCode(
                 registeredUserDto,
                 EmailType.REGISTER_USER,
                 security.getVerificationToken(),
-                accountProperties.getVerificationCodeValidity()));
+                validity));
     return registeredUserDto;
   }
 
+  /** Whether another account has the username or the email is an error, as in {@link #save}. */
+  @Transactional(readOnly = true)
+  public void rejectTaken(UserDto dto) {
+    validateUsername(dto);
+    validateEmail(dto, new User());
+  }
+
+  /**
+   * How long a new verification code would work. It never outlives the account, which is deleted some
+   * time after its registration: if there is less left than usual, whole hours, or minutes for less
+   * than one, because the email says it. Zero or negative if it is too late for another code.
+   */
+  public Duration getNewCodeValidity(UserSecurity security) {
+    Duration validity = accountProperties.getVerificationCodeValidity();
+    if (security.getRegistrationDate() == null) {
+      return validity; // never deleted
+    }
+    Duration left =
+        Duration.between(
+            TimeUtil.offsetDateTimeNow(),
+            security.getRegistrationDate().plus(accountProperties.getUnverifiedRetention()));
+    if (left.compareTo(validity) >= 0) {
+      return validity;
+    }
+    return left.truncatedTo(left.toHours() > 0 ? ChronoUnit.HOURS : ChronoUnit.MINUTES);
+  }
+
   /** One that no other account is waiting for: the code alone says which account to verify. */
-  public void setNewVerificationCode(UserSecurity security) {
+  public void setNewVerificationCode(UserSecurity security, Duration validity) {
     String code;
     do {
       code = VerificationCode.random();
     } while (repository.existsBySecurityVerificationToken(code));
     security.setVerificationToken(code);
-    security.setVerificationExpiresAt(
-        TimeUtil.offsetDateTimeNow().plus(accountProperties.getVerificationCodeValidity()));
+    security.setVerificationExpiresAt(TimeUtil.offsetDateTimeNow().plus(validity));
   }
 
   /** Changes the data of the user, but not its security: see the methods below. */

@@ -9,6 +9,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
@@ -100,6 +101,30 @@ public class UserSecurity extends GenericMappedEntity<UUID, User> {
   public void cancelVerificationCode() {
     verificationToken = null;
     verificationExpiresAt = null;
+  }
+
+  /**
+   * Whether nobody has verified it, and no administrator has enabled, disabled or banned it: all of
+   * that cancels the code. Only such an account can be deleted, which cannot be undone, so whatever is
+   * missing or unclear means no. It has to be asked with the account locked.
+   */
+  public boolean isUnverifiedAt(OffsetDateTime now) {
+    return !enabled
+        && verificationToken != null
+        && !banned
+        && loginDate == null
+        && registrationDate != null
+        && !registrationDate.isAfter(now);
+  }
+
+  /**
+   * Whether the verification code has stopped working. Those from before {@code V1_5} have no expiry
+   * date and don't work. None does once the account is old enough to be deleted.
+   */
+  public boolean isCodeExpiredAt(OffsetDateTime now, Duration retention) {
+    return verificationExpiresAt == null
+        || !verificationExpiresAt.isAfter(now)
+        || registrationDate != null && !registrationDate.plus(retention).isAfter(now);
   }
 
   /** Whether failed logins keep it locked. It says nothing about a ban. */

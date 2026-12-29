@@ -69,4 +69,19 @@ class FlywayTest {
         .contains("ON user_roles (id_user);")
         .contains("ON user_security (verification_token) WHERE verification_token IS NOT NULL;");
   }
+
+  @Test
+  void theUnverifiedAccountsHaveTheirMigrationWhichDeletesNothing() throws Exception {
+    assertThat(flyway.info().all())
+        .extracting(migration -> migration.getScript())
+        .contains("V1_7__unverified_accounts.sql");
+    String script =
+        new ClassPathResource("db/V1_7__unverified_accounts.sql")
+            .getContentAsString(StandardCharsets.UTF_8)
+            .replaceAll("--.*", "")
+            .replaceAll("\\s+", " ");
+    assertThat(script)
+        .contains("ON user_security (registration_date) WHERE verification_token IS NOT NULL;")
+        .doesNotContainIgnoringCase("delete", "update", "drop");
+  }
 }

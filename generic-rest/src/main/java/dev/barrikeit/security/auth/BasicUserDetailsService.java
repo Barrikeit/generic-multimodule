@@ -19,6 +19,7 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
@@ -176,7 +177,12 @@ public class BasicUserDetailsService extends dev.barrikeit.core.security.service
 
   /** Returns the verification code. */
   public String register(final UserDto dto) {
-    return userCrudService.save(dto).getSecurity().getVerificationToken();
+    try {
+      return userCrudService.save(dto).getSecurity().getVerificationToken();
+    } catch (DataIntegrityViolationException e) {
+      userCrudService.rejectTaken(dto); // by another sign-up at the same time: the usual error
+      throw e;
+    }
   }
 
   /** Any code that does not work gives the same error, which does not repeat it. */
@@ -190,7 +196,7 @@ public class BasicUserDetailsService extends dev.barrikeit.core.security.service
                   .flatMap(repository::lockSecurity)
                   .filter(found -> code.equals(found.getVerificationToken()))
                   .filter(found -> !found.isEnabled())
-                  .filter(found -> isPending(found.getVerificationExpiresAt()))
+                  .filter(found -> !isCodeExpired(found))
                   .orElseThrow(BasicUserDetailsService::invalidCode);
           security.cancelVerificationCode();
           security.setEnabled(true);
@@ -201,8 +207,9 @@ public class BasicUserDetailsService extends dev.barrikeit.core.security.service
     return new NotFoundException(ExceptionConstants.ERROR_USER_INVALID_CODE);
   }
 
-  private static boolean isPending(OffsetDateTime expiresAt) {
-    return expiresAt != null && expiresAt.isAfter(TimeUtil.offsetDateTimeNow());
+  private boolean isCodeExpired(UserSecurity security) {
+    return security.isCodeExpiredAt(
+        TimeUtil.offsetDateTimeNow(), accountProperties.getUnverifiedRetention());
   }
 
   /**

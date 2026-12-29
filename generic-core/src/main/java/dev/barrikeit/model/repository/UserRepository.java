@@ -5,9 +5,12 @@ import dev.barrikeit.model.domain.UserSecurity;
 import dev.barrikeit.core.springframework.data.repository.FilterBaseRepository;
 import dev.barrikeit.core.springframework.data.repository.GenericRepository;
 import jakarta.persistence.LockModeType;
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -60,6 +63,16 @@ public interface UserRepository extends GenericRepository<User, UUID>, FilterBas
 
   @Query("select s.id from UserSecurity s where s.resetCode = :resetCode")
   Optional<UUID> findIdByResetCode(@Param("resetCode") String resetCode);
+
+  /**
+   * Accounts with a verification code, registered until then, by id. Only the ones to look at: whether
+   * one can be deleted is decided with it locked, by {@link UserSecurity#isUnverifiedAt}.
+   */
+  @Query(
+      "select s.id from UserSecurity s where s.verificationToken is not null"
+          + " and s.registrationDate <= :until and s.id > :after order by s.id")
+  List<UUID> findIdsWaitingSince(
+      @Param("until") OffsetDateTime until, @Param("after") UUID after, Limit limit);
 
   @Query("select count(u) > 0 from User u where u.id = :id and lower(u.username) = lower(:username)")
   boolean isUsernameOf(@Param("id") UUID id, @Param("username") String username);

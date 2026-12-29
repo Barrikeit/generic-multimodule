@@ -152,7 +152,8 @@ public class AccountService {
 
   /**
    * Sends a new verification code, if the account is waiting for one. An administrator who disables or
-   * bans it deletes the code, so without a code it is not waiting.
+   * bans it deletes the code, so without a code it is not waiting. Nor is it once it is old enough to
+   * be deleted: whoever has that email can sign up again.
    */
   public void resendVerificationCode(String email) {
     inBackground(
@@ -165,13 +166,17 @@ public class AccountService {
               || isRecent(security.getVerificationResentAt())) {
             return;
           }
-          userCrudService.setNewVerificationCode(security);
+          Duration validity = userCrudService.getNewCodeValidity(security);
+          if (!validity.isPositive()) {
+            return;
+          }
+          userCrudService.setNewVerificationCode(security, validity);
           security.setVerificationResentAt(TimeUtil.offsetDateTimeNow());
           sendCode(
               user,
               EmailType.REGISTER_USER,
               security.getVerificationToken(),
-              accountProperties.getVerificationCodeValidity());
+              validity);
         });
   }
 

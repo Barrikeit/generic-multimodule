@@ -1,5 +1,6 @@
 package dev.barrikeit.config;
 
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import java.time.Duration;
@@ -62,7 +63,22 @@ public class ApplicationProperties {
   @ConfigurationProperties(prefix = "accounts", ignoreUnknownFields = false)
   public static class AccountProperties {
     private Duration resetCodeValidity = Duration.ofMinutes(15);
+
+    /** How long the code to verify an account works. At least 1s. */
+    @NotNull
+    @DurationMin(seconds = 1)
     private Duration verificationCodeValidity = Duration.ofHours(24);
+
+    /**
+     * How long an account waits to be verified, from its registration, before it is deleted. No code
+     * works after that. At least as long as a code.
+     */
+    @NotNull
+    @DurationMin(seconds = 1)
+    private Duration unverifiedRetention = Duration.ofDays(7);
+
+    /** Whether the accounts that nobody verified in that time are deleted. */
+    private boolean deleteUnverified = true;
 
     /** The failed logins in a row that lock an account. At least 1. */
     @Min(1)
@@ -72,6 +88,15 @@ public class ApplicationProperties {
     @NotNull
     @DurationMin(seconds = 1)
     private Duration lockDuration = Duration.ofMinutes(30);
+
+    @AssertTrue(
+        message =
+            "accounts.unverified-retention must not be shorter than accounts.verification-code-validity")
+    public boolean isUnverifiedRetentionLongEnough() {
+      return unverifiedRetention == null
+          || verificationCodeValidity == null
+          || unverifiedRetention.compareTo(verificationCodeValidity) >= 0;
+    }
   }
 
   @Getter
