@@ -10,6 +10,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.JoinTable;
 import jakarta.persistence.ManyToMany;
 import jakarta.persistence.OneToOne;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -21,6 +22,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.BatchSize;
 
 @SuperBuilder(toBuilder = true)
 @AllArgsConstructor
@@ -70,6 +72,8 @@ public class User extends GenericEntity<UUID> {
   private UserSecurity security;
 
   @ManyToMany
+  @OrderBy("id") // or a list could give them in another order than the user alone
+  @BatchSize(size = EntityConstants.BATCH_SIZE)
   @JoinTable(
       name = "user_roles",
       joinColumns = @JoinColumn(name = EntityConstants.ID_USER),

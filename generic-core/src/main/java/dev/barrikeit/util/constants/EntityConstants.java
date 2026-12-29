@@ -8,6 +8,12 @@ public class EntityConstants {
   public static final String DATE_COLUMN_DEFINITION = "TIMESTAMP WITH TIME ZONE";
   public static final String BPCHAR_COLUMN_DEFINITION = "CHAR(36)";
 
+  /**
+   * How many rows of a relation Hibernate loads at a time for a list, instead of one for each user:
+   * as many as a search with {@code unpaged:true} returns by default.
+   */
+  public static final int BATCH_SIZE = 1000;
+
   // tables
   public static final String DIRECTIONS = "directions";
   public static final String LOCATIONS = "locations";

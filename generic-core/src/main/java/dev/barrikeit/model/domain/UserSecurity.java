@@ -16,6 +16,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.BatchSize;
 
 @SuperBuilder(toBuilder = true)
 @AllArgsConstructor
@@ -24,6 +25,7 @@ import lombok.experimental.SuperBuilder;
 @Setter
 @Entity
 @Table(name = EntityConstants.USER_SECURITY)
+@BatchSize(size = EntityConstants.BATCH_SIZE)
 @AttributeOverride(
     name = EntityConstants.ID,
     column = @Column(name = EntityConstants.ID_USER, nullable = false, updatable = false))

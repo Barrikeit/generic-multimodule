@@ -12,6 +12,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.BatchSize;
 
 @Getter
 @Setter
@@ -20,6 +21,7 @@ import lombok.experimental.SuperBuilder;
 @SuperBuilder(toBuilder = true)
 @Entity
 @Table(name = EntityConstants.LOCATIONS)
+@BatchSize(size = EntityConstants.BATCH_SIZE)
 public class Location extends GenericCodeEntity<Long, String> {
 
   @NotNull

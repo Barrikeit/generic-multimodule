@@ -68,6 +68,7 @@ public class UserCrudService extends GenericCrudService<User, UUID, UserDto> {
     return mapper.toDto(findUser(id));
   }
 
+  @Transactional(readOnly = true)
   public UserDto findByUsername(final String username) {
     User user = findEntityByUsername(username);
     return mapper.toDto(user);

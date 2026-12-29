@@ -16,6 +16,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.BatchSize;
 
 @Getter
 @Setter
@@ -24,6 +25,7 @@ import lombok.experimental.SuperBuilder;
 @SuperBuilder(toBuilder = true)
 @Entity
 @Table(name = EntityConstants.DIRECTIONS)
+@BatchSize(size = EntityConstants.BATCH_SIZE)
 public class Direction extends GenericEntity<UUID> {
 
   @NotNull
