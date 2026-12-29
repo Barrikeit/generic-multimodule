@@ -45,7 +45,6 @@ public class ApplicationProperties {
   @ConfigurationProperties(prefix = "server", ignoreUnknownFields = false)
   public static class ServerProperties {
     private int port;
-    private String timeZone;
     private String activeProfile;
     private ServletProperties servlet;
 

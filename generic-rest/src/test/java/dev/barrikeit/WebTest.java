@@ -7,6 +7,9 @@ import dev.barrikeit.core.security.data.entity.BasicUserDetails;
 import dev.barrikeit.core.security.service.UserSessionService;
 import dev.barrikeit.core.security.util.JwtUtil;
 import dev.barrikeit.core.security.util.TokenType;
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.Filter;
+import jakarta.servlet.RequestDispatcher;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -24,8 +27,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.mock.web.MockFilterChain;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
@@ -54,6 +61,7 @@ class WebTest {
 
   @LocalServerPort int port;
   @Autowired JwtUtil jwtUtil;
+  @Autowired @Qualifier("springSecurityFilterChain") Filter security;
   @Autowired UserSessionService sessions;
   @MockitoSpyBean DataSource dataSource;
 
@@ -205,6 +213,26 @@ class WebTest {
       assertThat(get(path, token("ADM")).statusCode()).as(path).isEqualTo(200);
     }
     assertThat(get("/actuator/health", token("ADM")).body()).contains("components");
+  }
+
+  /** In a separate Tomcat, Spring Boot forwards to it: with a 401, a failure looked like an ended session. */
+  @Test
+  void onlyTheForwardOfAnErrorOpensTheErrorPage() throws Exception {
+    assertThat(forward("/error", 500)).isEqualTo(200); // it got through
+    assertThat(forward("/error", null)).isEqualTo(401);
+    assertThat(forward(API + "/users/me", null)).isEqualTo(401);
+    assertThat(send("GET", "/error", "", HEADER).statusCode()).isEqualTo(401);
+  }
+
+  /** Without a token. */
+  private int forward(String path, Integer error) throws Exception {
+    MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
+    request.addHeader("app-called-service", "generic-rest");
+    request.setDispatcherType(DispatcherType.FORWARD);
+    request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, error);
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    security.doFilter(request, response, new MockFilterChain());
+    return response.getStatus();
   }
 
   /** What the clients received with Spring Boot 3. */

@@ -6,7 +6,6 @@ application:
 
 server:
   port: 9892
-  timeZone: Europe/Madrid
   servlet:
     context-path: /
     api-path: /api/v1
@@ -38,10 +37,6 @@ spring:
       - optional:application-${spring.profiles.active}.yaml
   flyway:
     enabled: false
-
-logging:
-  file:
-    path: dist/logs
 
 management:
   endpoints:

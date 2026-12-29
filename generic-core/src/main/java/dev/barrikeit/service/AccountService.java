@@ -6,6 +6,7 @@ import dev.barrikeit.core.exception.NotFoundException;
 import dev.barrikeit.core.exception.UnauthorizedException;
 import dev.barrikeit.core.security.service.UserSessionService;
 import dev.barrikeit.core.util.TimeUtil;
+import dev.barrikeit.core.web.filter.CorrelationIdFilter;
 import dev.barrikeit.model.domain.User;
 import dev.barrikeit.model.domain.UserSecurity;
 import dev.barrikeit.model.repository.UserRepository;
@@ -186,17 +187,19 @@ public class AccountService {
     Locale locale = LocaleContextHolder.getLocale();
     try {
       executor.execute(
-          () -> {
-            LocaleContextHolder.setLocale(locale); // of the email
-            try {
-              transactions.executeWithoutResult(
-                  status -> repository.findIdByEmail(email).flatMap(this::lock).ifPresent(action));
-            } catch (Exception e) {
-              logFailure(type, e);
-            } finally {
-              LocaleContextHolder.resetLocaleContext();
-            }
-          });
+          CorrelationIdFilter.withCurrentId(
+              () -> {
+                LocaleContextHolder.setLocale(locale); // of the email
+                try {
+                  transactions.executeWithoutResult(
+                      status ->
+                          repository.findIdByEmail(email).flatMap(this::lock).ifPresent(action));
+                } catch (Exception e) {
+                  logFailure(type, e);
+                } finally {
+                  LocaleContextHolder.resetLocaleContext();
+                }
+              }));
     } catch (RejectedExecutionException e) {
       logFailure(type, e);
     }

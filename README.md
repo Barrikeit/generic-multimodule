@@ -35,8 +35,110 @@ Build everything from the root with `mvn clean verify`. The database is describe
   seconds.
 - **Updating:** start `generic-rest` first, because it updates the database. `generic-ws` does not start
   without the new columns.
-- **Separate Tomcat:** it has to be Tomcat 11. There, the WARs use that server's Tomcat and not the one in
-  the `pom.xml`: update the server too.
+- **IDE:** if a main class doesn't start and says that `jakarta/servlet/Filter.class` doesn't exist, the Tomcat of the
+  `pom.xml` is missing: its scope is `provided`, so that a separate Tomcat can use its own. In IntelliJ, turn on **Add
+  dependencies with "provided" scope to classpath** in the run configuration.
+
+## Deployment
+
+`mvn clean package`, from the root, leaves `dist/generic-rest.war` and `dist/generic-ws.war`. The same files start with
+`java -jar` and run in a separate Tomcat.
+
+### Database
+
+PostgreSQL 17, the same database for both, with a schema `generic` and the extension `unaccent`. `generic-rest` creates
+the tables, so **start it before `generic-ws`**, which doesn't start without them:
+
+```sql
+-- in psql, as an administrator of the server
+CREATE ROLE <user> WITH LOGIN PASSWORD '<password>';
+ALTER ROLE <user> SET search_path TO generic;
+CREATE DATABASE <database>;
+\c <database>
+CREATE SCHEMA generic AUTHORIZATION <user>;
+CREATE EXTENSION unaccent SCHEMA generic;
+```
+
+### Settings
+
+As environment variables, for both applications unless it says otherwise:
+
+| Variable | Value |
+|----------|-------|
+| `SPRING_PROFILES_ACTIVE` | `prod`. Without it the application runs as `dev`, whose secret is public |
+| `JWT_SECRET` | At least 32 random characters, or the application doesn't start. The same in both |
+| `SPRING_DATASOURCE_URL` | `jdbc:postgresql://<server>:5432/<database>` |
+| `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | Those of the database |
+| `SECURITY_CORS_ALLOWED_ORIGINS` | The addresses of the frontend, separated by commas. The default ones are of `localhost` |
+| `TRUSTED_PROXIES` | `generic-rest`, only behind a reverse proxy: its address, or several or CIDR ranges separated by commas. The proxy must send `X-Forwarded-For`. Without this, all the users share one rate limit |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASS`, `MAIL_FROM` | `generic-rest`: the mail server and the sender. Set them: the default server is an example, and the application tries to use it |
+
+Then change the password of the administrator that `V1_3` creates: it is public. See "Accounts".
+
+### With `java -jar`
+
+It needs Java 21. With the variables set:
+
+```bash
+java -jar generic-rest.war --server.port=9891
+curl http://localhost:9891/actuator/health   # 200 before starting the other one
+java -jar generic-ws.war --server.port=9892
+```
+
+Those are the ports by default. In `prod` there is no context path: the login is `/api/v1/auth/login` and the socket
+`/api/v1/ws`. Don't give passwords as arguments, because other users of the machine could see them.
+
+### In a separate Tomcat
+
+It has to be Tomcat 11, with Java 21. The WAR uses that server's Tomcat and not the one in the `pom.xml`: update the
+server too.
+
+1. Put the variables in `bin/setenv.sh` of Tomcat, with `export NAME='value'`, or in `bin\setenv.bat`, with
+   `set "NAME=value"`. All the applications of that Tomcat get them. To give one its own value, write it in
+   `conf/Catalina/localhost/<name of the WAR>.xml`, with the name of the setting:
+
+   ```xml
+   <Context>
+     <Parameter name="spring.datasource.url" value="jdbc:postgresql://..." override="false"/>
+   </Context>
+   ```
+
+2. Copy `generic-rest.war` to `webapps`. **The name of the file is the context path**: the login is
+   `/generic-rest/api/v1/auth/login`.
+   Tomcat ignores `SERVER_PORT` and `server.servlet.context-path`: the port is in its `conf/server.xml`.
+3. When `generic-rest` answers, copy `generic-ws.war`. Its socket is `/generic-ws/api/v1/ws`. To update, do it in the same
+   order. When Tomcat starts with both already there, the tables exist and the order doesn't matter.
+   `generic-boot-ws` has a `generic-ws.war` too. To have both in the same Tomcat, rename one: its context path, and so
+   the address of its socket, changes with it.
+
+### Behind a proxy
+
+Set `TRUSTED_PROXIES`, as above. For `generic-ws` it must let WebSocket through: HTTP/1.1, with the headers `Upgrade` and
+`Connection`.
+
+### Log files
+
+`dist/logs/generic-rest-0.log` and `dist/logs/generic-ws-0.log`, inside the folder that the application, or Tomcat, was
+started from. That user must be able to write there. The folder, the size and the name are in the `logger.yaml` of each
+application, and the levels in that of `generic-core`. Spring's `logging.*` settings change nothing.
+
+Every line of a request has its correlation id after the thread. It is the `X-Correlation-ID` header of the answer and the
+`correlationId` of the errors: search for it to see what happened, also in the emails that the request sent. In
+`generic-ws`, each frame of a client has one, but the client doesn't receive it.
+
+In `generic-rest`, an error that no controller sees, such as the 500 of a database that fails or the 400 of a refused
+address (`//x`), has the id only in the header, not in the body.
+
+If two copies start from the same folder, the second one writes in `generic-rest-0.log.1`: give each a different folder, or
+`logging.file.name` in `logger.yaml`.
+
+### Going back to an older version
+
+The version before `V1_6` doesn't start on a database that has it: "Detected applied migration not resolved locally:
+1.6". Set `SPRING_FLYWAY_IGNORE_MIGRATION_PATTERNS` to `*:missing,*:future` and it does, but the 30-minute locks of the
+failed logins have no effect. Remove it when you update again. Make a copy of the database before each update.
+That version doesn't start with `java -jar`, only in a separate Tomcat.
+Do it in `generic-rest`: `generic-ws` doesn't look at the version of the database.
 
 ## Accounts
 

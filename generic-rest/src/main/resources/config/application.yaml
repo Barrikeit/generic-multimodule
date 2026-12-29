@@ -6,7 +6,6 @@ application:
 
 server:
   port: 9891
-  timeZone: Europe/Madrid
   servlet:
     context-path: /
     api-path: /api/v1
@@ -34,10 +33,6 @@ spring:
       - application-security.yaml
       - optional:application-mail.yaml
       - optional:application-${spring.profiles.active}.yaml
-
-logging:
-  file:
-    path: dist/logs
 
 management:
   endpoints:

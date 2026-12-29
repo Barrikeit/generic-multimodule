@@ -1,14 +1,10 @@
 package dev.barrikeit;
 
 import dev.barrikeit.config.ApplicationProperties;
-import dev.barrikeit.core.logger.LoggerConfig;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.SpringApplication;
+import dev.barrikeit.core.web.LoggedApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.boot.web.servlet.support.SpringBootServletInitializer;
 
-@Slf4j
 @SpringBootApplication
 @EnableConfigurationProperties({
   ApplicationProperties.GenericProperties.class,
@@ -16,9 +12,8 @@ import org.springframework.boot.web.servlet.support.SpringBootServletInitializer
   ApplicationProperties.AccountProperties.class,
   ApplicationProperties.MailProperties.class,
 })
-public class GenericWsApplication extends SpringBootServletInitializer {
+public class GenericWsApplication extends LoggedApplication {
   public static void main(String[] args) {
-    LoggerConfig.configure();
-    SpringApplication.run(GenericWsApplication.class, args);
+    start(GenericWsApplication.class, args);
   }
 }

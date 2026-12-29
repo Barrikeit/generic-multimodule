@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -301,6 +302,21 @@ class AccountCodesTest {
             jdbc.queryForObject(
                 "select count(*) from generic.user_sessions where id_user = ?", Integer.class, id))
         .isZero();
+  }
+
+  /** Two threads later: the one that looks for the account and the one that sends. */
+  @ParameterizedTest
+  @ValueSource(strings = {"/auth/password/forgot", "/auth/verify/resend"})
+  void theEmailKeepsTheIdOfItsRequest(String path) throws Exception {
+    user("eva", "USR", security -> security.setVerificationToken("OLDTOKEN"));
+    BlockingQueue<String> ids = new LinkedBlockingQueue<>();
+    doAnswer(call -> ids.add("" + MDC.get("correlationId")))
+        .when(mailSender)
+        .send(any(SimpleMailMessage.class));
+    String name = path.endsWith("resend") ? "eva" : "ana";
+    var answer = send("POST", path, null, "{\"email\":\"" + name + "@example.com\"}");
+    assertThat(ids.poll(5, TimeUnit.SECONDS))
+        .isEqualTo(answer.headers().firstValue("X-Correlation-ID").orElseThrow());
   }
 
   @Test

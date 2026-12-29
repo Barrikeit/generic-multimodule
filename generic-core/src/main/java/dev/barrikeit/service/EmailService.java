@@ -1,6 +1,7 @@
 package dev.barrikeit.service;
 
 import dev.barrikeit.config.ApplicationProperties;
+import dev.barrikeit.core.web.filter.CorrelationIdFilter;
 import dev.barrikeit.service.dto.UserDto;
 import dev.barrikeit.util.enums.EmailType;
 import jakarta.annotation.PreDestroy;
@@ -88,7 +89,8 @@ public class EmailService {
 
   private void enqueue(UserDto user, EmailType emailType, String subject, String body) {
     try {
-      executor.execute(() -> send(user, emailType, subject, body));
+      executor.execute(
+          CorrelationIdFilter.withCurrentId(() -> send(user, emailType, subject, body)));
     } catch (RejectedExecutionException e) {
       logFailure(user, emailType, e);
     }

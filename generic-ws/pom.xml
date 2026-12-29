@@ -19,9 +19,16 @@
             <artifactId>generic-core</artifactId>
         </dependency>
 
+        <!-- Only for java -jar and the IDE: a separate Tomcat has its own. The second one also comes with
+             spring-boot-starter-validation, as an ordinary library -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-tomcat-runtime</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.tomcat.embed</groupId>
+            <artifactId>tomcat-embed-el</artifactId>
             <scope>provided</scope>
         </dependency>
 

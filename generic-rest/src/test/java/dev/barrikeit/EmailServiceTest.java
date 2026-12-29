@@ -17,6 +17,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.slf4j.MDC;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
@@ -46,6 +47,34 @@ class EmailServiceTest {
     String text = sent.poll(10, SECONDS);
     assertThat(text.lines()).contains("K7MPX4RT");
     assertThat(text).contains("enter this code", "24 hours").doesNotContain("http", "/", "null");
+  }
+
+  /** So that the correlationId of the answer finds the lines of its emails, which another thread writes. */
+  @Test
+  void anEmailKeepsTheIdOfItsRequest() throws Exception {
+    BlockingQueue<String> ids = new LinkedBlockingQueue<>();
+    JavaMailSenderImpl server =
+        new JavaMailSenderImpl() {
+          @Override
+          public void send(SimpleMailMessage message) {
+            ids.add("" + MDC.get("correlationId"));
+          }
+        };
+    EmailService emails = new EmailService(
+            server, new ApplicationProperties.MailProperties(), WebMvcConfiguration.messageSource());
+    UserDto user = UserDto.builder().id(UUID.randomUUID()).email("ana@example.com").build();
+
+    for (String id : new String[] {"one", "two", "three"}) {
+      MDC.put("correlationId", id);
+      try {
+        emails.sendEmail(user, EmailType.UPDATED_USER);
+      } finally {
+        MDC.remove("correlationId");
+      }
+      assertThat(ids.poll(10, SECONDS)).isEqualTo(id);
+    }
+    emails.sendEmail(user, EmailType.UPDATED_USER);
+    assertThat(ids.poll(10, SECONDS)).isEqualTo("null");
   }
 
   /** With a mail server that does not answer: two emails being sent, 100 waiting and the rest lost. */

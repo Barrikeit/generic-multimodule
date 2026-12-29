@@ -12,6 +12,8 @@ import dev.barrikeit.core.security.service.UserSessionService;
 import dev.barrikeit.core.security.util.JwtUtil;
 import dev.barrikeit.model.repository.UserRepository;
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.RequestDispatcher;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -85,6 +87,8 @@ public class SecurityConfiguration {
                     // the token is checked: without this it is a 401. Nobody can ask for it directly
                     .dispatcherTypeMatchers(DispatcherType.ERROR)
                     .permitAll()
+                    .requestMatchers(SecurityConfiguration::isErrorPageOfASeparateTomcat)
+                    .permitAll()
                     .requestMatchers(HttpMethod.OPTIONS, "/**")
                     .permitAll()
                     // Public endpoints
@@ -128,6 +132,15 @@ public class SecurityConfiguration {
     http.addFilterAfter(jwtFilter(), AppHeaderValidatorFilter.class);
 
     return http.build();
+  }
+
+  /**
+   * There, Spring Boot forwards to the error page, after setting this attribute. A client cannot set
+   * it, and any other forward follows the rules.
+   */
+  private static boolean isErrorPageOfASeparateTomcat(HttpServletRequest request) {
+    return request.getDispatcherType() == DispatcherType.FORWARD
+        && request.getAttribute(RequestDispatcher.ERROR_STATUS_CODE) != null;
   }
 
   /** An administrator, or the account of the user. The name of the login is the user's id. */
